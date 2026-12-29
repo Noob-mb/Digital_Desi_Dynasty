@@ -1,34 +1,56 @@
-// Simple 2D grid using a Map for sparse storage
+
 export default class Grid {
   constructor(width, height) {
     this.width = width;
     this.height = height;
-    this.cells = new Map(); // key: "x,y", value: array of agents (or resources)
+    this.cells = new Map();
   }
 
-  addAgent(agent) {
-    const key = `agent.x,{agent.x},agent.x,{agent.y}`;
-    if (!this.cells.has(key)) this.cells.set(key, []);
-    this.cells.get(key).push(agent);
+  getKey(x, y) {
+    return `${x},${y}`;
   }
 
-  getAgentsAt(x, y) {
-    return this.cells.get(`x,{x},x,{y}`) || [];
+  addAgent(agent, x = agent.x, y = agent.y) {
+    agent.x = x;
+    agent.y = y;
+
+    const key = this.getKey(x, y);
+
+    if (!this.cells.has(key)) {
+      this.cells.set(key, new Set());
+    }
+
+    this.cells.get(key).add(agent);
+  }
+
+  removeAgent(agent) {
+    const key = this.getKey(agent.x, agent.y);
+    const cell = this.cells.get(key);
+
+    if (cell) {
+      cell.delete(agent);
+
+      if (cell.size === 0) {
+        this.cells.delete(key);
+      }
+    }
   }
 
   moveAgent(agent, newX, newY) {
-    // Remove old position
-    const oldKey = `agent.x,{agent.x},agent.x,{agent.y}`;
-    const oldList = this.cells.get(oldKey);
-    if (oldList) {
-      const idx = oldList.indexOf(agent);
-      if (idx !== -1) oldList.splice(idx, 1);
-    }
-    // Add new position
-    agent.x = newX;
-    agent.y = newY;
-    const newKey = `newX,{newX},newX,{newY}`;
-    if (!this.cells.has(newKey)) this.cells.set(newKey, []);
-    this.cells.get(newKey).push(agent);
+    newX = Math.max(0, Math.min(this.width - 1, newX));
+    newY = Math.max(0, Math.min(this.height - 1, newY));
+
+    if (agent.x === newX && agent.y === newY) return;
+
+    this.removeAgent(agent);
+    this.addAgent(agent, newX, newY);
+  }
+
+  getAgentsAt(x, y) {
+    return Array.from(this.cells.get(this.getKey(x, y)) || []);
+  }
+
+  clear() {
+    this.cells.clear();
   }
 }

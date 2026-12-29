@@ -1,78 +1,92 @@
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
-import SimulationEngine from './simulation/Engine.js';
+import cors from 'cors';
+import Engine from './simulation/Engine.js';
 
 const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+app.get('/', (req, res) => {
+  res.send('Digital Desi Dynasty backend is running.');
+});
+
 const server = http.createServer(app);
+
 const io = new Server(server, {
   cors: {
-    origin: "http://localhost:3000",
-    methods: ["GET", "POST"]
+    origin: '*',
+    methods: ['GET', 'POST']
   }
 });
 
-const PORT = 3001;
+const engine = new Engine(20, 20);
+engine.initialize(20);
 
-// Initialize simulation
-const engine = new SimulationEngine(20, 20);
-engine.initialize(15);
+const broadcastState = () => {
+  const state = engine.getState();
+  io.emit('simulationState', state);
+  io.emit('simulation-state', state);
+};
 
-let simulationRunning = false;
-let intervalId = null;
-
-// Socket.IO connection
-io.on('connection', (socket) => {
+io.on('connection', socket => {
   console.log('Client connected:', socket.id);
 
-  // Send current state on connect
   socket.emit('simulationState', engine.getState());
 
-  // Start simulation
-  socket.on('start', () => {
-    if (!simulationRunning) {
-      simulationRunning = true;
-      console.log('Simulation started');
-      runSimulation();
-    }
-  });
+  const start = () => {
+    engine.start(io);
+    broadcastState();
+  };
 
-  // Stop simulation
-  socket.on('stop', () => {
-    simulationRunning = false;
-    if (intervalId) {
-      clearInterval(intervalId);
-      intervalId = null;
-    }
-    console.log('Simulation stopped');
-  });
+  const stop = () => {
+    engine.stop();
+    broadcastState();
+  };
 
-  // Reset simulation
-  socket.on('reset', (numAgents = 15) => {
-    engine.initialize(numAgents);
-    io.emit('simulationState', engine.getState());
-    console.log('Simulation reset');
-  });
+  const reset = data => {
+    const requestedCount =
+      typeof data === 'number' ? data : Number(data?.numAgents);
+
+    const count =
+      Number.isInteger(requestedCount) &&
+      requestedCount >= 1 &&
+      requestedCount <= 100
+        ? requestedCount
+        : engine.initialPopulation;
+
+    engine.initialize(count);
+    broadcastState();
+  };
+
+  socket.on('start', start);
+  socket.on('start-simulation', start);
+
+  socket.on('stop', stop);
+  socket.on('stop-simulation', stop);
+
+  socket.on('reset', reset);
+  socket.on('reset-simulation', reset);
+
+  const handleAid = data => {
+    const { agentId, amount } = data || {};
+    const success = engine.provideAid(agentId, amount);
+
+    if (success) broadcastState();
+  };
+
+  socket.on('provide-aid', handleAid);
+  socket.on('provideAid', handleAid);
 
   socket.on('disconnect', () => {
     console.log('Client disconnected:', socket.id);
   });
 });
 
-async function runSimulation() {
-  intervalId = setInterval(async () => {
-    if (!simulationRunning) return;
-    const state = await engine.step();
-    io.emit('simulationState', state);
-  }, 200); // 5 steps per second
-}
+const PORT = process.env.PORT || 4000;
 
-// Simple health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', agents: engine.agents.length, step: engine.stepCount });
-});
-
-// Start server
 server.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`Backend running on port ${PORT}`);
 });
