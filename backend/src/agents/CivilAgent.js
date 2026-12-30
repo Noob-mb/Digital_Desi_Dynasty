@@ -30,6 +30,9 @@ export default class CivilAgent {
     this.age = 0;
     this.stepCount = 0;
 
+    // Trading cooldown
+    this.lastTradeStep = -5;
+
     // 4. Initial Position
     this.x = Math.floor(Math.random() * engine.grid.width);
     this.y = Math.floor(Math.random() * engine.grid.height);
@@ -77,6 +80,14 @@ export default class CivilAgent {
           this.energy + collected * 2
         );
       }
+    }
+
+    // Trader autonomous behaviour
+    if (
+      this.occupation === 'Trader' &&
+      this.stepCount - this.lastTradeStep >= 5
+    ) {
+      this.trade();
     }
 
     // Survival check
@@ -150,23 +161,47 @@ export default class CivilAgent {
     );
   }
 
-  // 8. Trading Behaviour (to be activated in next task)
+  // 8. Autonomous Trading Behaviour
   trade() {
+    if (this.occupation !== 'Trader' || !this.alive) {
+      return false;
+    }
+
+    // Find citizens at the same grid position
     const partners = this.engine.grid
       .getAgentsAt(this.x, this.y)
       .filter(agent =>
         agent.id !== this.id &&
-        agent.alive
+        agent.alive &&
+        agent.occupation !== 'Trader' &&
+        agent.energy < 80 &&
+        agent.wealth >= 3
       );
 
-    const partner = partners.find(
-      agent => agent.wealth >= 5
-    );
-
-    if (partner && this.wealth > 0) {
-      partner.wealth -= 5;
-      this.wealth += 5;
+    if (partners.length === 0) {
+      return false;
     }
+
+    // Prioritize the citizen with lowest energy
+    partners.sort((a, b) => a.energy - b.energy);
+
+    const buyer = partners[0];
+
+    // Complete transaction
+    buyer.wealth -= 3;
+    this.wealth += 3;
+
+    // Buyer receives energy support
+    buyer.energy = Math.min(100, buyer.energy + 10);
+
+    // Update trading cooldown
+    this.lastTradeStep = this.stepCount;
+
+    // Update total successful trades
+    this.engine.totalTrades =
+      (this.engine.totalTrades || 0) + 1;
+
+    return true;
   }
 
   // 9. Citizen State

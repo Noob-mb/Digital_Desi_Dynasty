@@ -1,4 +1,8 @@
-/* Global reset & dark theme */
+
+/* ================================
+   GLOBAL RESET
+================================ */
+
 * {
   margin: 0;
   padding: 0;
@@ -13,14 +17,18 @@ body {
 }
 
 .game-container {
-  max-width: 1400px;
+  max-width: 1500px;
   margin: 0 auto;
-  padding: 20px;
+  padding: 24px;
 }
+
+/* ================================
+   HEADER
+================================ */
 
 .header {
   text-align: center;
-  margin-bottom: 20px;
+  margin-bottom: 25px;
 }
 
 .header h1 {
@@ -29,23 +37,26 @@ body {
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
-  margin-bottom: 10px;
-  text-shadow: none;
+  margin-bottom: 18px;
 }
+
+/* ================================
+   CONTROLS
+================================ */
 
 .controls {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 12px;
+  margin-bottom: 20px;
 }
 
 .agent-input {
-  width: 60px;
-  padding: 8px;
-  border: 1px solid #333;
-  border-radius: 6px;
+  width: 75px;
+  padding: 10px;
+  border: 1px solid #444;
+  border-radius: 8px;
   background: #1e1e2f;
   color: #fff;
   text-align: center;
@@ -56,7 +67,7 @@ body {
   padding: 10px 24px;
   border: none;
   border-radius: 8px;
-  font-size: 1rem;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.25s ease;
@@ -64,14 +75,19 @@ body {
   letter-spacing: 1px;
 }
 
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-start {
   background: linear-gradient(135deg, #43e97b, #38f9d7);
   color: #0f0f1a;
 }
 
-.btn-start:hover {
+.btn-start:hover:not(:disabled) {
   transform: scale(1.05);
-  box-shadow: 0 0 20px rgba(67, 233, 123, 0.5);
+  box-shadow: 0 0 20px rgba(67, 233, 123, 0.4);
 }
 
 .btn-stop {
@@ -79,9 +95,8 @@ body {
   color: #fff;
 }
 
-.btn-stop:hover {
+.btn-stop:hover:not(:disabled) {
   transform: scale(1.05);
-  box-shadow: 0 0 20px rgba(245, 87, 108, 0.5);
 }
 
 .btn-reset {
@@ -89,18 +104,252 @@ body {
   color: #fff;
 }
 
-.btn-reset:hover {
+.btn-reset:hover:not(:disabled) {
   transform: scale(1.05);
-  box-shadow: 0 0 20px rgba(102, 126, 234, 0.5);
 }
+
+/* ================================
+   STATISTICS BAR
+================================ */
 
 .stats-bar {
   display: flex;
   justify-content: center;
-  gap: 40px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 15px;
+  background: #191929;
+  padding: 16px;
+  border: 1px solid #292943;
+  border-radius: 12px;
+}
+
+.stats-bar span {
+  background: #222238;
+  padding: 10px 15px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  color: #bdbdd1;
+}
+
+.stats-bar strong {
+  color: #f093fb;
+  margin-left: 4px;
+}
+
+/* ================================
+   MAIN LAYOUT
+================================ */
+
+.main-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.canvas-wrapper {
+  background: #191929;
+  border: 1px solid #292943;
+  border-radius: 14px;
+  padding: 18px;
+  min-width: 0;
+}
+
+.game-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: #121222;
+}
+
+/* ================================
+   SIDEBAR
+================================ */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.population-panel,
+.occupation-panel,
+.log-panel {
+  background: #191929;
+  border: 1px solid #292943;
+  border-radius: 12px;
+  padding: 18px;
+}
+
+.population-panel h3,
+.occupation-panel h3,
+.log-panel h3 {
   font-size: 1.1rem;
-  background: rgba(255,255,255,0.05);
-  padding: 10px 20px;
+  color: #f093fb;
+  margin-bottom: 15px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #33334c;
+}
+
+/* ================================
+   CITIZEN PROFILES
+================================ */
+
+.population-panel ul {
+  list-style: none;
+  max-height: 340px;
+  overflow-y: auto;
+  padding-right: 5px;
+}
+
+.population-panel li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 9px;
+  background: #222238;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: border-color 0.2s ease;
+}
+
+.population-panel li:hover {
+  border-color: #8b5cf6;
+}
+
+.agent-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 5px;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.citizen-details {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.citizen-details strong {
+  color: #fff;
+  font-size: 0.95rem;
+}
+
+.citizen-details span {
+  color: #aaaac0;
+  font-size: 0.82rem;
+}
+
+/* ================================
+   OCCUPATION DISTRIBUTION
+================================ */
+
+.occupation-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 13px;
+  margin-bottom: 8px;
+  background: #222238;
+  border-radius: 8px;
+  color: #c9c9dc;
+  font-size: 0.9rem;
+}
+
+.occupation-row strong {
+  color: #38f9d7;
+  font-size: 1rem;
+}
+
+/* ================================
+   EVENT LOG
+================================ */
+
+.log-content {
+  height: 180px;
+  overflow-y: auto;
+  padding-right: 5px;
+}
+
+.log-entry {
+  padding: 8px 10px;
+  margin-bottom: 7px;
+  background: #222238;
+  border-left: 3px solid #8b5cf6;
+  border-radius: 5px;
+  color: #c5c5d8;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+/* ================================
+   SCROLLBAR
+================================ */
+
+.population-panel ul::-webkit-scrollbar,
+.log-content::-webkit-scrollbar {
+  width: 5px;
+}
+
+.population-panel ul::-webkit-scrollbar-thumb,
+.log-content::-webkit-scrollbar-thumb {
+  background: #7651a8;
   border-radius: 10px;
-  backdrop-filter: blur(4px);
+}
+
+/* ================================
+   RESPONSIVE DESIGN
+================================ */
+
+@media (max-width: 950px) {
+  .main-area {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .log-panel {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 600px) {
+  .game-container {
+    padding: 12px;
+  }
+
+  .header h1 {
+    font-size: 1.8rem;
+  }
+
+  .controls {
+    flex-wrap: wrap;
+  }
+
+  .stats-bar {
+    gap: 8px;
+  }
+
+  .stats-bar span {
+    font-size: 0.78rem;
+    padding: 8px;
+  }
+
+  .sidebar {
+    display: flex;
+  }
+
+  .canvas-wrapper {
+    padding: 8px;
+  }
 }
