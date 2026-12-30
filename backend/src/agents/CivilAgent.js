@@ -14,6 +14,7 @@ export default class CivilAgent {
     ];
 
     const citizenNumber = Number(id.split('_')[1]);
+
     this.occupation =
       occupations[(citizenNumber - 1) % occupations.length];
 
@@ -22,7 +23,12 @@ export default class CivilAgent {
     this.health = 100;
     this.alive = true;
 
-    this.age = 0;
+    // Age is measured in simulated years.
+    this.age = Math.floor(Math.random() * 28) + 18;
+    this.ageProgress = 0;
+
+    this.lastAgeGroup = this.getAgeGroup();
+
     this.stepCount = 0;
 
     this.fed = true;
@@ -35,11 +41,50 @@ export default class CivilAgent {
     this.y = Math.floor(Math.random() * engine.grid.height);
   }
 
+  getAgeGroup() {
+    if (this.age <= 12) return 'Child';
+    if (this.age <= 59) return 'Adult';
+    return 'Elderly';
+  }
+
+  updateAge() {
+    this.ageProgress++;
+
+    const ageInterval = this.engine.ageInterval || 60;
+
+    if (this.ageProgress >= ageInterval) {
+      this.ageProgress = 0;
+
+      const previousAge = this.age;
+      this.age++;
+
+      const currentAgeGroup = this.getAgeGroup();
+
+      // Log major age milestones.
+      if (this.age % 10 === 0) {
+        this.engine.recordEvent(
+          `AGEING: ${this.name} is now ${this.age} years old.`
+        );
+      }
+
+      // Log life-stage transitions.
+      if (currentAgeGroup !== this.lastAgeGroup) {
+        this.engine.recordEvent(
+          `LIFE STAGE: ${this.name} transitioned from ${this.lastAgeGroup} to ${currentAgeGroup} at age ${this.age}.`
+        );
+
+        this.lastAgeGroup = currentAgeGroup;
+      }
+    }
+  }
+
   step() {
     if (!this.alive) return;
 
-    this.age++;
     this.stepCount++;
+
+    // Update simulated age.
+    this.updateAge();
 
     const currentKey = `${this.x},${this.y}`;
     const currentResource =
@@ -88,7 +133,6 @@ export default class CivilAgent {
       this.trade();
     }
 
-    // Doctors examine nearby citizens every 5 steps.
     if (
       this.occupation === 'Doctor' &&
       this.stepCount - this.lastDoctorVisitStep >= 5
@@ -96,7 +140,6 @@ export default class CivilAgent {
       this.checkNearbyCitizens();
     }
 
-    // Natural health deterioration.
     if (this.stepCount % 20 === 0) {
       const previousHealth = this.health;
       this.health = Math.max(0, this.health - 1);
@@ -272,11 +315,8 @@ export default class CivilAgent {
       return distance <= 1;
     });
 
-    if (patients.length === 0) {
-      return false;
-    }
+    if (patients.length === 0) return false;
 
-    // Hungry citizens get priority, then the least healthy citizen.
     patients.sort((a, b) => {
       if (a.fed !== b.fed) {
         return Number(a.fed) - Number(b.fed);
@@ -293,7 +333,6 @@ export default class CivilAgent {
       `CHECKUP: Doctor ${this.name} examined ${patient.name}. Health: ${patient.health}. Fed: ${patient.fed ? 'Yes' : 'No'}. Consecutive hungry cycles: ${patient.consecutiveHungryCycles}.`
     );
 
-    // A checkup can identify starvation even when treatment is not possible.
     if (patient.health >= 100) {
       this.engine.recordEvent(
         `MEDICAL UPDATE: ${patient.name} is hungry. Food is required to stop starvation.`
@@ -302,7 +341,6 @@ export default class CivilAgent {
       return true;
     }
 
-    // Treatment requires the doctor to have sufficient wealth.
     if (this.wealth < 2) {
       this.engine.recordEvent(
         `MEDICAL UPDATE: Doctor ${this.name} cannot treat ${patient.name} because the doctor does not have enough wealth.`
@@ -344,6 +382,9 @@ export default class CivilAgent {
 
       alive: this.alive,
       age: this.age,
+      ageProgress: this.ageProgress,
+      ageGroup: this.getAgeGroup(),
+
       stepCount: this.stepCount,
 
       fed: this.fed,

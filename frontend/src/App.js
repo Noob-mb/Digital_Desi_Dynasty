@@ -24,16 +24,29 @@ function getAgentColor(id) {
   return colors[value % colors.length];
 }
 
+// Calculate life stage directly from numerical age
+function calculateAgeGroup(age) {
+  const numericAge = Number(age);
+
+  if (!Number.isFinite(numericAge)) {
+    return 'Unknown';
+  }
+
+  if (numericAge <= 12) {
+    return 'Child';
+  }
+
+  if (numericAge <= 59) {
+    return 'Adult';
+  }
+
+  return 'Elderly';
+}
+
 function App() {
   const canvasRef = useRef(null);
-
-  // Reference to the activity log container only
   const logContainerRef = useRef(null);
-
-  // Tracks the latest processed backend event
   const lastEventIdRef = useRef(0);
-
-  // Automatically scroll only when user is already near the bottom
   const shouldAutoScrollRef = useRef(true);
 
   const [stats, setStats] = useState({
@@ -44,10 +57,21 @@ function App() {
     deaths: 0,
     gathered: 0,
     foodProduced: 0,
+    foodSupply: 0,
+    foodConsumed: 0,
+    foodShortages: 0,
     trades: 0,
     treatments: 0,
+    checkups: 0,
     healthyCitizens: 0,
     unhealthyCitizens: 0,
+
+    ageGroups: {
+      children: 0,
+      adults: 0,
+      elderly: 0,
+      unknown: 0
+    },
 
     occupations: {
       Farmer: 0,
@@ -66,7 +90,6 @@ function App() {
     setLog(prev => [...prev.slice(-199), message]);
   }, []);
 
-  // Detect whether the user is near the bottom of the log
   const handleLogScroll = () => {
     const container = logContainerRef.current;
 
@@ -124,6 +147,51 @@ function App() {
         agent => (agent.health ?? 100) < 90
       ).length;
 
+      // Build citizen profiles using numerical age
+      const population = alive.map(agent => {
+        const age = Number(agent.age);
+        const validAge = Number.isFinite(age);
+
+        return {
+          id: agent.id,
+          name: agent.name || agent.id,
+          occupation: agent.occupation || 'Citizen',
+
+          energy: agent.energy ?? 0,
+          health: agent.health ?? 100,
+          wealth: agent.wealth ?? 0,
+
+          age: validAge ? age : 'N/A',
+          ageGroup: calculateAgeGroup(agent.age),
+          ageProgress: agent.ageProgress ?? 0,
+
+          fed: agent.fed ?? true,
+          consecutiveHungryCycles:
+            agent.consecutiveHungryCycles ?? 0,
+
+          color: getAgentColor(agent.id)
+        };
+      });
+
+      // Calculate age distribution from the actual citizen profiles
+      const ageGroups = {
+        children: population.filter(
+          agent => agent.ageGroup === 'Child'
+        ).length,
+
+        adults: population.filter(
+          agent => agent.ageGroup === 'Adult'
+        ).length,
+
+        elderly: population.filter(
+          agent => agent.ageGroup === 'Elderly'
+        ).length,
+
+        unknown: population.filter(
+          agent => agent.ageGroup === 'Unknown'
+        ).length
+      };
+
       setStats({
         step: state.stepCount ?? 0,
         agents: alive.length,
@@ -131,27 +199,27 @@ function App() {
         resources: Object.values(state.resources || {})
           .filter(amount => amount > 0).length,
 
-        population: alive.map(agent => ({
-          id: agent.id,
-          name: agent.name || agent.id,
-          occupation: agent.occupation || 'Citizen',
-          energy: agent.energy ?? 0,
-          health: agent.health ?? 100,
-          wealth: agent.wealth ?? 0,
-          color: getAgentColor(agent.id)
-        })),
+        population,
 
         deaths: state.totalDeaths ?? 0,
         gathered: state.totalResourcesGathered ?? 0,
         foodProduced: state.totalFoodProduced ?? 0,
+        foodSupply: state.foodSupply ?? 0,
+        foodConsumed: state.totalFoodConsumed ?? 0,
+        foodShortages: state.totalFoodShortages ?? 0,
+
         trades: state.totalTrades ?? 0,
         treatments: state.totalTreatments ?? 0,
+        checkups: state.totalCheckups ?? 0,
 
         healthyCitizens:
           state.healthyCitizens ?? healthyCitizens,
 
         unhealthyCitizens:
           state.unhealthyCitizens ?? unhealthyCitizens,
+
+        // Always use frontend calculation instead of potentially stale backend counts
+        ageGroups,
 
         occupations: state.occupationCounts || occupations
       });
@@ -165,9 +233,7 @@ function App() {
         );
 
         newEvents.forEach(event => {
-          addLog(
-            `[Step ${event.step}] ${event.message}`
-          );
+          addLog(`[Step ${event.step}] ${event.message}`);
 
           lastEventIdRef.current = Math.max(
             lastEventIdRef.current,
@@ -208,7 +274,6 @@ function App() {
     };
   }, [addLog]);
 
-  // Scroll only the log container, never the entire webpage
   useEffect(() => {
     const container = logContainerRef.current;
 
@@ -229,6 +294,7 @@ function App() {
     socket.emit('reset', numAgents);
 
     setLog([]);
+    lastEventIdRef.current = 0;
     shouldAutoScrollRef.current = true;
   };
 
@@ -284,7 +350,9 @@ function App() {
           <span>Deaths: <strong>{stats.deaths}</strong></span>
           <span>Resources Gathered: <strong>{stats.gathered}</strong></span>
           <span>Food Produced: <strong>{stats.foodProduced}</strong></span>
+          <span>Food Supply: <strong>{stats.foodSupply}</strong></span>
           <span>Total Trades: <strong>{stats.trades}</strong></span>
+          <span>Total Checkups: <strong>{stats.checkups}</strong></span>
           <span>Total Treatments: <strong>{stats.treatments}</strong></span>
 
           <span>
@@ -329,6 +397,40 @@ function App() {
               <strong>{stats.treatments}</strong>
             </div>
 
+            <div className="health-stat">
+              <span>Total Doctor Checkups</span>
+              <strong>{stats.checkups}</strong>
+            </div>
+
+          </div>
+
+          {/* AGE DISTRIBUTION */}
+          <div className="population-panel">
+
+            <h3>Population Age Distribution</h3>
+
+            <div className="occupation-row">
+              <span>Children (0–12)</span>
+              <strong>{stats.ageGroups.children}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Adults (13–59)</span>
+              <strong>{stats.ageGroups.adults}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Elderly (60+)</span>
+              <strong>{stats.ageGroups.elderly}</strong>
+            </div>
+
+            {stats.ageGroups.unknown > 0 && (
+              <div className="occupation-row">
+                <span>Unknown Age</span>
+                <strong>{stats.ageGroups.unknown}</strong>
+              </div>
+            )}
+
           </div>
 
           {/* CITIZEN PROFILES */}
@@ -351,9 +453,19 @@ function App() {
                     <strong>{agent.name}</strong>
 
                     <span>Occupation: {agent.occupation}</span>
+                    <span>Age: {agent.age} years</span>
+                    <span>Life Stage: {agent.ageGroup}</span>
                     <span>Energy: {Math.round(agent.energy)}</span>
                     <span>Health: {Math.round(agent.health)}</span>
                     <span>Wealth: {agent.wealth}</span>
+
+                    <span>
+                      Food Status: {agent.fed ? 'Fed' : 'Hungry'}
+                    </span>
+
+                    <span>
+                      Consecutive Hungry Cycles: {agent.consecutiveHungryCycles}
+                    </span>
 
                   </div>
 

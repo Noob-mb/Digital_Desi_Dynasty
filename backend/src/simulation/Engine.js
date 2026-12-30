@@ -34,6 +34,7 @@ export default class Engine {
     this.isRunning = false;
     this.intervalId = null;
     this.tickRate = 1000;
+    this.ageInterval = 60;
     this.nextAgentId = 1;
   }
 
@@ -317,6 +318,9 @@ export default class Engine {
     };
 
     let healthyCitizens = 0;
+    let childCitizens = 0;
+    let adultCitizens = 0;
+    let elderlyCitizens = 0;
     let unhealthyCitizens = 0;
     let fedCitizens = 0;
     let hungryCitizens = 0;
@@ -333,6 +337,13 @@ export default class Engine {
       } else {
         unhealthyCitizens++;
       }
+      if (agent.ageGroup === 'Child') {
+  childCitizens++;
+} else if (agent.ageGroup === 'Adult') {
+  adultCitizens++;
+} else if (agent.ageGroup === 'Elderly') {
+  elderlyCitizens++;
+}
 
       if (agent.fed) {
         fedCitizens++;
@@ -363,6 +374,11 @@ export default class Engine {
       totalCheckups: this.totalCheckups,
 
       healthyCitizens,
+      ageGroups: {
+  children: childCitizens,
+  adults: adultCitizens,
+  elderly: elderlyCitizens
+},
       unhealthyCitizens,
 
       occupationCounts,
