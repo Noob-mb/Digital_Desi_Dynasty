@@ -8,15 +8,17 @@ export default class Engine {
     this.agents = new Map();
     this.resources = new Map();
 
-    // Simulation statistics
     this.stepCount = 0;
     this.totalDeaths = 0;
     this.replenishmentCount = 0;
     this.totalResourcesGathered = 0;
     this.totalFoodProduced = 0;
     this.totalTrades = 0;
+    this.totalTreatments = 0;
 
-    // Farmer production settings
+    this.events = [];
+    this.nextEventId = 1;
+
     this.foodProductionInterval = 5;
     this.foodProductionAmount = 5;
 
@@ -27,7 +29,24 @@ export default class Engine {
     this.nextAgentId = 1;
   }
 
-  // 1. Initialize Civilization
+  // Record unique simulation events
+  recordEvent(message) {
+    const event = {
+      id: this.nextEventId++,
+      step: this.stepCount,
+      message
+    };
+
+    this.events.push(event);
+
+    // Keep the latest 200 events
+    if (this.events.length > 200) {
+      this.events.shift();
+    }
+
+    return event;
+  }
+
   initialize(numAgents = 20) {
     this.stop();
 
@@ -41,11 +60,13 @@ export default class Engine {
     this.totalResourcesGathered = 0;
     this.totalFoodProduced = 0;
     this.totalTrades = 0;
+    this.totalTreatments = 0;
+
+    this.events = [];
 
     this.nextAgentId = 1;
     this.initialPopulation = numAgents;
 
-    // Generate initial resources
     for (let x = 0; x < this.grid.width; x++) {
       for (let y = 0; y < this.grid.height; y++) {
         if (Math.random() < 0.15) {
@@ -57,15 +78,17 @@ export default class Engine {
       }
     }
 
-    // Spawn citizens
     for (let i = 0; i < numAgents; i++) {
       this.spawnAgent();
     }
 
+    this.recordEvent(
+      `Civilization initialized with ${numAgents} citizens.`
+    );
+
     return this.getState();
   }
 
-  // 2. Spawn Citizen
   spawnAgent() {
     const id = `agent_${this.nextAgentId++}`;
     const agent = new CivilAgent(id, this);
@@ -76,11 +99,9 @@ export default class Engine {
     return agent;
   }
 
-  // 3. Main Simulation Step
   step() {
     this.stepCount++;
 
-    // Update all living citizens
     for (const agent of Array.from(this.agents.values())) {
       if (!agent.alive) continue;
 
@@ -93,12 +114,10 @@ export default class Engine {
       }
     }
 
-    // Farmer food production every 5 steps
     if (this.stepCount % this.foodProductionInterval === 0) {
       this.produceFood();
     }
 
-    // Natural resource regeneration every 5 steps
     if (this.stepCount % 5 === 0) {
       for (const [key, amount] of this.resources.entries()) {
         if (amount < 100) {
@@ -110,16 +129,19 @@ export default class Engine {
       }
     }
 
-    // Emergency population replenishment
     if (this.agents.size < 3) {
-      this.spawnAgent();
+      const newAgent = this.spawnAgent();
       this.replenishmentCount++;
+
+      this.recordEvent(
+        `POPULATION: ${newAgent.name} joined the civilization through emergency replenishment.`
+      );
     }
 
     return this.getState();
   }
 
-  // 4. Farmer Food Production
+  // Farmer food production
   produceFood() {
     for (const farmer of this.agents.values()) {
       if (!farmer.alive || farmer.occupation !== 'Farmer') {
@@ -141,15 +163,20 @@ export default class Engine {
         );
 
         this.totalFoodProduced += actualProduction;
+
+        this.recordEvent(
+          `FARMING: ${farmer.name} produced ${actualProduction} food at (${farmer.x}, ${farmer.y}).`
+        );
       }
     }
   }
 
-  // 5. Start Simulation
   start(io) {
     if (this.isRunning) return;
 
     this.isRunning = true;
+
+    this.recordEvent('Simulation started.');
 
     this.intervalId = setInterval(() => {
       this.step();
@@ -163,8 +190,11 @@ export default class Engine {
     }, this.tickRate);
   }
 
-  // 6. Stop Simulation
   stop() {
+    if (this.isRunning) {
+      this.recordEvent('Simulation stopped.');
+    }
+
     this.isRunning = false;
 
     if (this.intervalId !== null) {
@@ -173,13 +203,11 @@ export default class Engine {
     }
   }
 
-  // 7. Reset Simulation
   reset() {
     this.stop();
     return this.initialize(this.initialPopulation);
   }
 
-  // 8. Humanitarian Aid
   provideAid(agentId, amount = 25) {
     const safeAmount = Math.max(
       0,
@@ -190,9 +218,15 @@ export default class Engine {
       const agent = this.agents.get(agentId);
 
       if (agent && agent.alive) {
+        const previousEnergy = agent.energy;
+
         agent.energy = Math.min(
           100,
           agent.energy + safeAmount
+        );
+
+        this.recordEvent(
+          `AID: ${agent.name} received ${agent.energy - previousEnergy} energy support.`
         );
 
         return true;
@@ -210,10 +244,13 @@ export default class Engine {
       }
     }
 
+    this.recordEvent(
+      `AID: All living citizens received up to ${safeAmount} energy support.`
+    );
+
     return true;
   }
 
-  // 9. Get Complete Simulation State
   getState() {
     const occupationCounts = {
       Farmer: 0,
@@ -222,9 +259,20 @@ export default class Engine {
       Doctor: 0
     };
 
+    let healthyCitizens = 0;
+    let unhealthyCitizens = 0;
+
     for (const agent of this.agents.values()) {
-      if (agent.alive && occupationCounts[agent.occupation] !== undefined) {
+      if (!agent.alive) continue;
+
+      if (occupationCounts[agent.occupation] !== undefined) {
         occupationCounts[agent.occupation]++;
+      }
+
+      if (agent.health >= 90) {
+        healthyCitizens++;
+      } else {
+        unhealthyCitizens++;
       }
     }
 
@@ -238,6 +286,10 @@ export default class Engine {
       totalResourcesGathered: this.totalResourcesGathered,
       totalFoodProduced: this.totalFoodProduced,
       totalTrades: this.totalTrades,
+      totalTreatments: this.totalTreatments,
+
+      healthyCitizens,
+      unhealthyCitizens,
 
       occupationCounts,
 
@@ -252,7 +304,9 @@ export default class Engine {
         agent => agent.getState()
       ),
 
-      resources: Object.fromEntries(this.resources)
+      resources: Object.fromEntries(this.resources),
+
+      events: [...this.events]
     };
   }
 }

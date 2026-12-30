@@ -27,6 +27,7 @@ function getAgentColor(id) {
 function App() {
   const canvasRef = useRef(null);
   const logEndRef = useRef(null);
+  const lastEventIdRef = useRef(0);
 
   const [stats, setStats] = useState({
     step: 0,
@@ -37,6 +38,9 @@ function App() {
     gathered: 0,
     foodProduced: 0,
     trades: 0,
+    treatments: 0,
+    healthyCitizens: 0,
+    unhealthyCitizens: 0,
 
     occupations: {
       Farmer: 0,
@@ -52,10 +56,9 @@ function App() {
   const [numAgents, setNumAgents] = useState(20);
 
   const addLog = useCallback(message => {
-    setLog(prev => [...prev.slice(-49), message]);
+    setLog(prev => [...prev.slice(-199), message]);
   }, []);
 
-  // Socket connection and live simulation updates
   useEffect(() => {
     const handleConnect = () => {
       setConnected(true);
@@ -75,12 +78,10 @@ function App() {
         agent => agent.alive
       );
 
-      // Update simulation canvas
       if (canvasRef.current) {
         renderCanvas(state, canvasRef.current);
       }
 
-      // Calculate occupation counts
       const occupations = {
         Farmer: 0,
         Trader: 0,
@@ -94,9 +95,16 @@ function App() {
         }
       });
 
+      const healthyCitizens = alive.filter(
+        agent => (agent.health ?? 100) >= 90
+      ).length;
+
+      const unhealthyCitizens = alive.filter(
+        agent => (agent.health ?? 100) < 90
+      ).length;
+
       setStats({
         step: state.stepCount ?? 0,
-
         agents: alive.length,
 
         resources: Object.values(state.resources || {})
@@ -113,21 +121,37 @@ function App() {
         })),
 
         deaths: state.totalDeaths ?? 0,
-
         gathered: state.totalResourcesGathered ?? 0,
-
         foodProduced: state.totalFoodProduced ?? 0,
-
         trades: state.totalTrades ?? 0,
+        treatments: state.totalTreatments ?? 0,
+
+        healthyCitizens:
+          state.healthyCitizens ?? healthyCitizens,
+
+        unhealthyCitizens:
+          state.unhealthyCitizens ?? unhealthyCitizens,
 
         occupations: state.occupationCounts || occupations
       });
 
       setRunning(Boolean(state.isRunning));
 
-      if (state.events?.length) {
-        state.events.forEach(event => {
-          addLog(String(event));
+      // Display only new unique events
+      if (Array.isArray(state.events)) {
+        const newEvents = state.events.filter(
+          event => event.id > lastEventIdRef.current
+        );
+
+        newEvents.forEach(event => {
+          addLog(
+            `[Step ${event.step}] ${event.message}`
+          );
+
+          lastEventIdRef.current = Math.max(
+            lastEventIdRef.current,
+            event.id
+          );
         });
       }
     };
@@ -163,40 +187,35 @@ function App() {
     };
   }, [addLog]);
 
-  // Auto-scroll event log
   useEffect(() => {
     logEndRef.current?.scrollIntoView({
       behavior: 'smooth'
     });
   }, [log]);
 
-  // Start simulation
   const handleStart = () => {
     socket.emit('start');
-    addLog(`[${stats.step}] Simulation started`);
   };
 
-  // Stop simulation
   const handleStop = () => {
     socket.emit('stop');
-    addLog(`[${stats.step}] Simulation stopped`);
   };
 
-  // Reset simulation
   const handleReset = () => {
     socket.emit('reset', numAgents);
-    addLog(`[0] Reset with ${numAgents} agents`);
+
+    // Clear old frontend activity history.
+    // Event IDs remain monotonic on the backend.
+    setLog([]);
   };
 
   return (
     <div className="game-container">
 
-      {/* HEADER */}
       <div className="header">
 
         <h1>Digital Desi Dynasty</h1>
 
-        {/* SIMULATION CONTROLS */}
         <div className="controls">
 
           <input
@@ -234,36 +253,16 @@ function App() {
 
         </div>
 
-        {/* LIVE STATISTICS */}
         <div className="stats-bar">
 
-          <span>
-            Step: <strong>{stats.step}</strong>
-          </span>
-
-          <span>
-            Population: <strong>{stats.agents}</strong>
-          </span>
-
-          <span>
-            Resource Cells: <strong>{stats.resources}</strong>
-          </span>
-
-          <span>
-            Deaths: <strong>{stats.deaths}</strong>
-          </span>
-
-          <span>
-            Resources Gathered: <strong>{stats.gathered}</strong>
-          </span>
-
-          <span>
-            Food Produced: <strong>{stats.foodProduced}</strong>
-          </span>
-
-          <span>
-            Total Trades: <strong>{stats.trades}</strong>
-          </span>
+          <span>Step: <strong>{stats.step}</strong></span>
+          <span>Population: <strong>{stats.agents}</strong></span>
+          <span>Resource Cells: <strong>{stats.resources}</strong></span>
+          <span>Deaths: <strong>{stats.deaths}</strong></span>
+          <span>Resources Gathered: <strong>{stats.gathered}</strong></span>
+          <span>Food Produced: <strong>{stats.foodProduced}</strong></span>
+          <span>Total Trades: <strong>{stats.trades}</strong></span>
+          <span>Total Treatments: <strong>{stats.treatments}</strong></span>
 
           <span>
             Server: <strong>{connected ? 'Connected' : 'Disconnected'}</strong>
@@ -272,21 +271,42 @@ function App() {
         </div>
       </div>
 
-      {/* MAIN SIMULATION AREA */}
       <div className="main-area">
 
-        {/* CIVILIZATION GRID */}
         <div className="canvas-wrapper">
-
           <canvas
             ref={canvasRef}
             className="game-canvas"
           />
-
         </div>
 
-        {/* SIDEBAR */}
         <div className="sidebar">
+
+          {/* HEALTH MONITORING */}
+          <div className="health-panel">
+
+            <h3>Citizen Health Monitoring</h3>
+
+            <div className="health-summary">
+
+              <div className="health-stat">
+                <span>Healthy Citizens</span>
+                <strong>{stats.healthyCitizens}</strong>
+              </div>
+
+              <div className="health-stat">
+                <span>Unhealthy Citizens</span>
+                <strong>{stats.unhealthyCitizens}</strong>
+              </div>
+
+            </div>
+
+            <div className="health-stat">
+              <span>Successful Treatments</span>
+              <strong>{stats.treatments}</strong>
+            </div>
+
+          </div>
 
           {/* CITIZEN PROFILES */}
           <div className="population-panel">
@@ -295,37 +315,27 @@ function App() {
 
             <ul>
               {stats.population.map(agent => (
+
                 <li key={agent.id}>
 
                   <span
                     className="agent-dot"
-                    style={{
-                      backgroundColor: agent.color
-                    }}
+                    style={{ backgroundColor: agent.color }}
                   />
 
                   <div className="citizen-details">
 
                     <strong>{agent.name}</strong>
 
-                    <span>
-                      Occupation: {agent.occupation}
-                    </span>
-
-                    <span>
-                      Energy: {Math.round(agent.energy)}
-                    </span>
-
-                    <span>
-                      Health: {Math.round(agent.health)}
-                    </span>
-
-                    <span>
-                      Wealth: {agent.wealth}
-                    </span>
+                    <span>Occupation: {agent.occupation}</span>
+                    <span>Energy: {Math.round(agent.energy)}</span>
+                    <span>Health: {Math.round(agent.health)}</span>
+                    <span>Wealth: {agent.wealth}</span>
 
                   </div>
+
                 </li>
+
               ))}
             </ul>
 
@@ -342,6 +352,7 @@ function App() {
 
             {Object.entries(stats.occupations).map(
               ([occupation, count]) => (
+
                 <div
                   className="occupation-row"
                   key={occupation}
@@ -349,30 +360,38 @@ function App() {
                   <span>{occupation}</span>
                   <strong>{count}</strong>
                 </div>
+
               )
             )}
 
           </div>
 
-          {/* EVENT LOG */}
+          {/* LIVE ACTIVITY LOG */}
           <div className="log-panel">
 
-            <h3>Event Log</h3>
+            <h3>Live Citizen Activity Log</h3>
 
             <div className="log-content">
 
               {log.map((entry, index) => (
+
                 <div
                   key={index}
                   className="log-entry"
                 >
                   {entry}
                 </div>
+
               ))}
+
+              {log.length === 0 && (
+                <p>Waiting for citizen activities...</p>
+              )}
 
               <div ref={logEndRef} />
 
             </div>
+
           </div>
 
         </div>

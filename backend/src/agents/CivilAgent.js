@@ -3,11 +3,8 @@ export default class CivilAgent {
   constructor(id, engine) {
     this.id = id;
     this.engine = engine;
-
-    // 1. Citizen Identity
     this.name = `Citizen-${id.split('_')[1]}`;
 
-    // 2. Citizen Occupation
     const occupations = [
       'Farmer', 'Farmer', 'Farmer', 'Farmer', 'Farmer',
       'Trader', 'Trader', 'Trader', 'Trader',
@@ -17,11 +14,9 @@ export default class CivilAgent {
     ];
 
     const citizenNumber = Number(id.split('_')[1]);
-
     this.occupation =
       occupations[(citizenNumber - 1) % occupations.length];
 
-    // 3. Citizen Attributes
     this.energy = 100;
     this.wealth = 0;
     this.health = 100;
@@ -30,22 +25,19 @@ export default class CivilAgent {
     this.age = 0;
     this.stepCount = 0;
 
-    // Trading cooldown
     this.lastTradeStep = -5;
+    this.lastTreatmentStep = -5;
 
-    // 4. Initial Position
     this.x = Math.floor(Math.random() * engine.grid.width);
     this.y = Math.floor(Math.random() * engine.grid.height);
   }
 
-  // 5. Main Autonomous Behaviour
   step() {
     if (!this.alive) return;
 
     this.age++;
     this.stepCount++;
 
-    // Movement decision
     const currentKey = `${this.x},${this.y}`;
     const currentResource =
       this.engine.resources.get(currentKey) || 0;
@@ -58,16 +50,19 @@ export default class CivilAgent {
       this.randomMove();
     }
 
-    // Energy consumption
     this.energy = Math.max(0, this.energy - 5);
 
-    // Resource collection
     const key = `${this.x},${this.y}`;
     const available = this.engine.resources.get(key) || 0;
 
     if (available > 0) {
-      const needed = Math.ceil((100 - this.energy) / 2);
-      const collected = Math.min(available, needed, 10);
+      const collectionLimit =
+        this.occupation === 'Worker' ? 15 : 10;
+
+      const collected = Math.min(
+        available,
+        collectionLimit
+      );
 
       if (collected > 0) {
         this.engine.resources.set(key, available - collected);
@@ -79,10 +74,16 @@ export default class CivilAgent {
           100,
           this.energy + collected * 2
         );
+
+        if (this.occupation === 'Worker') {
+          this.engine.recordEvent(
+            `WORKER: ${this.name} collected ${collected} resources. Total wealth: ${this.wealth}.`
+          );
+        }
       }
     }
 
-    // Trader autonomous behaviour
+    // Trader activity
     if (
       this.occupation === 'Trader' &&
       this.stepCount - this.lastTradeStep >= 5
@@ -90,14 +91,35 @@ export default class CivilAgent {
       this.trade();
     }
 
+    // Doctor activity
+    if (
+      this.occupation === 'Doctor' &&
+      this.stepCount - this.lastTreatmentStep >= 5
+    ) {
+      this.healNearbyCitizen();
+    }
+
+    // Health deterioration
+    if (this.stepCount % 20 === 0) {
+      const previousHealth = this.health;
+      this.health = Math.max(0, this.health - 1);
+
+      this.engine.recordEvent(
+        `HEALTH: ${this.name} (${this.occupation}) health decreased from ${previousHealth} to ${this.health}.`
+      );
+    }
+
     // Survival check
-    if (this.energy <= 0) {
+    if (this.energy <= 0 || this.health <= 0) {
       this.energy = 0;
       this.alive = false;
+
+      this.engine.recordEvent(
+        `DEATH: ${this.name} (${this.occupation}) has died.`
+      );
     }
   }
 
-  // 6. Random Movement
   randomMove() {
     const directions = [
       [0, 1], [0, -1],
@@ -116,7 +138,6 @@ export default class CivilAgent {
     );
   }
 
-  // 7. Intelligent Resource Seeking
   moveTowardsResource() {
     let nearestResource = null;
     let minDistance = Infinity;
@@ -126,17 +147,13 @@ export default class CivilAgent {
 
       const [resourceX, resourceY] = key.split(',').map(Number);
 
-      const dx = resourceX - this.x;
-      const dy = resourceY - this.y;
-
       const distance = Math.max(
-        Math.abs(dx),
-        Math.abs(dy)
+        Math.abs(resourceX - this.x),
+        Math.abs(resourceY - this.y)
       );
 
       if (distance < minDistance) {
         minDistance = distance;
-
         nearestResource = {
           x: resourceX,
           y: resourceY
@@ -144,13 +161,11 @@ export default class CivilAgent {
       }
     }
 
-    // If resources are unavailable, move randomly
     if (!nearestResource) {
       this.randomMove();
       return;
     }
 
-    // Move towards nearest resource
     const moveX = Math.sign(nearestResource.x - this.x);
     const moveY = Math.sign(nearestResource.y - this.y);
 
@@ -161,13 +176,11 @@ export default class CivilAgent {
     );
   }
 
-  // 8. Autonomous Trading Behaviour
   trade() {
     if (this.occupation !== 'Trader' || !this.alive) {
       return false;
     }
 
-    // Find citizens at the same grid position
     const partners = this.engine.grid
       .getAgentsAt(this.x, this.y)
       .filter(agent =>
@@ -182,29 +195,84 @@ export default class CivilAgent {
       return false;
     }
 
-    // Prioritize the citizen with lowest energy
     partners.sort((a, b) => a.energy - b.energy);
 
     const buyer = partners[0];
 
-    // Complete transaction
+    const previousEnergy = buyer.energy;
+
     buyer.wealth -= 3;
     this.wealth += 3;
-
-    // Buyer receives energy support
     buyer.energy = Math.min(100, buyer.energy + 10);
 
-    // Update trading cooldown
     this.lastTradeStep = this.stepCount;
 
-    // Update total successful trades
     this.engine.totalTrades =
       (this.engine.totalTrades || 0) + 1;
+
+    this.engine.recordEvent(
+      `TRADE: ${this.name} sold energy support to ${buyer.name}. Payment: 3 wealth. Buyer's energy: ${previousEnergy} -> ${buyer.energy}.`
+    );
 
     return true;
   }
 
-  // 9. Citizen State
+  healNearbyCitizen() {
+    if (this.occupation !== 'Doctor' || !this.alive) {
+      return false;
+    }
+
+    if (this.wealth < 2) {
+      return false;
+    }
+
+    const patients = Array.from(
+      this.engine.agents.values()
+    ).filter(agent => {
+      if (
+        agent.id === this.id ||
+        !agent.alive ||
+        agent.health >= 90
+      ) {
+        return false;
+      }
+
+      const distance = Math.max(
+        Math.abs(agent.x - this.x),
+        Math.abs(agent.y - this.y)
+      );
+
+      return distance <= 1;
+    });
+
+    if (patients.length === 0) {
+      return false;
+    }
+
+    patients.sort((a, b) => a.health - b.health);
+
+    const patient = patients[0];
+    const previousHealth = patient.health;
+
+    this.wealth -= 2;
+
+    patient.health = Math.min(
+      100,
+      patient.health + 15
+    );
+
+    this.lastTreatmentStep = this.stepCount;
+
+    this.engine.totalTreatments =
+      (this.engine.totalTreatments || 0) + 1;
+
+    this.engine.recordEvent(
+      `TREATMENT: Doctor ${this.name} treated ${patient.name}. Health: ${previousHealth} -> ${patient.health}. Treatment cost: 2 wealth.`
+    );
+
+    return true;
+  }
+
   getState() {
     return {
       id: this.id,
