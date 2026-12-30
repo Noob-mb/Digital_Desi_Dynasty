@@ -26,8 +26,15 @@ function getAgentColor(id) {
 
 function App() {
   const canvasRef = useRef(null);
-  const logEndRef = useRef(null);
+
+  // Reference to the activity log container only
+  const logContainerRef = useRef(null);
+
+  // Tracks the latest processed backend event
   const lastEventIdRef = useRef(0);
+
+  // Automatically scroll only when user is already near the bottom
+  const shouldAutoScrollRef = useRef(true);
 
   const [stats, setStats] = useState({
     step: 0,
@@ -58,6 +65,20 @@ function App() {
   const addLog = useCallback(message => {
     setLog(prev => [...prev.slice(-199), message]);
   }, []);
+
+  // Detect whether the user is near the bottom of the log
+  const handleLogScroll = () => {
+    const container = logContainerRef.current;
+
+    if (!container) return;
+
+    const distanceFromBottom =
+      container.scrollHeight -
+      container.scrollTop -
+      container.clientHeight;
+
+    shouldAutoScrollRef.current = distanceFromBottom < 50;
+  };
 
   useEffect(() => {
     const handleConnect = () => {
@@ -187,10 +208,13 @@ function App() {
     };
   }, [addLog]);
 
+  // Scroll only the log container, never the entire webpage
   useEffect(() => {
-    logEndRef.current?.scrollIntoView({
-      behavior: 'smooth'
-    });
+    const container = logContainerRef.current;
+
+    if (container && shouldAutoScrollRef.current) {
+      container.scrollTop = container.scrollHeight;
+    }
   }, [log]);
 
   const handleStart = () => {
@@ -204,9 +228,8 @@ function App() {
   const handleReset = () => {
     socket.emit('reset', numAgents);
 
-    // Clear old frontend activity history.
-    // Event IDs remain monotonic on the backend.
     setLog([]);
+    shouldAutoScrollRef.current = true;
   };
 
   return (
@@ -371,7 +394,11 @@ function App() {
 
             <h3>Live Citizen Activity Log</h3>
 
-            <div className="log-content">
+            <div
+              className="log-content"
+              ref={logContainerRef}
+              onScroll={handleLogScroll}
+            >
 
               {log.map((entry, index) => (
 
@@ -387,8 +414,6 @@ function App() {
               {log.length === 0 && (
                 <p>Waiting for citizen activities...</p>
               )}
-
-              <div ref={logEndRef} />
 
             </div>
 

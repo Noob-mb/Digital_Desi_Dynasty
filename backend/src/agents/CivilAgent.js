@@ -25,8 +25,11 @@ export default class CivilAgent {
     this.age = 0;
     this.stepCount = 0;
 
+    this.fed = true;
+    this.consecutiveHungryCycles = 0;
+
     this.lastTradeStep = -5;
-    this.lastTreatmentStep = -5;
+    this.lastDoctorVisitStep = -5;
 
     this.x = Math.floor(Math.random() * engine.grid.width);
     this.y = Math.floor(Math.random() * engine.grid.height);
@@ -42,11 +45,9 @@ export default class CivilAgent {
     const currentResource =
       this.engine.resources.get(currentKey) || 0;
 
-    if (currentResource > 0) {
-      // Stay and collect resources
-    } else if (this.energy < 60) {
+    if (currentResource <= 0 && this.energy < 60) {
       this.moveTowardsResource();
-    } else {
+    } else if (currentResource <= 0) {
       this.randomMove();
     }
 
@@ -59,10 +60,7 @@ export default class CivilAgent {
       const collectionLimit =
         this.occupation === 'Worker' ? 15 : 10;
 
-      const collected = Math.min(
-        available,
-        collectionLimit
-      );
+      const collected = Math.min(available, collectionLimit);
 
       if (collected > 0) {
         this.engine.resources.set(key, available - collected);
@@ -83,7 +81,6 @@ export default class CivilAgent {
       }
     }
 
-    // Trader activity
     if (
       this.occupation === 'Trader' &&
       this.stepCount - this.lastTradeStep >= 5
@@ -91,15 +88,15 @@ export default class CivilAgent {
       this.trade();
     }
 
-    // Doctor activity
+    // Doctors examine nearby citizens every 5 steps.
     if (
       this.occupation === 'Doctor' &&
-      this.stepCount - this.lastTreatmentStep >= 5
+      this.stepCount - this.lastDoctorVisitStep >= 5
     ) {
-      this.healNearbyCitizen();
+      this.checkNearbyCitizens();
     }
 
-    // Health deterioration
+    // Natural health deterioration.
     if (this.stepCount % 20 === 0) {
       const previousHealth = this.health;
       this.health = Math.max(0, this.health - 1);
@@ -109,13 +106,48 @@ export default class CivilAgent {
       );
     }
 
-    // Survival check
+    this.checkSurvival();
+  }
+
+  receiveFood() {
+    this.fed = true;
+    this.consecutiveHungryCycles = 0;
+  }
+
+  experienceFoodShortage() {
+    if (!this.alive) return;
+
+    this.fed = false;
+    this.consecutiveHungryCycles++;
+
+    const previousEnergy = this.energy;
+    const previousHealth = this.health;
+
+    this.energy = Math.max(0, this.energy - 10);
+    this.health = Math.max(0, this.health - 5);
+
+    this.engine.recordEvent(
+      `STARVATION: ${this.name} missed a meal for ${this.consecutiveHungryCycles} consecutive cycle(s). Energy: ${previousEnergy} -> ${this.energy}. Health: ${previousHealth} -> ${this.health}.`
+    );
+
+    this.checkSurvival();
+  }
+
+  checkSurvival() {
+    if (!this.alive) return;
+
     if (this.energy <= 0 || this.health <= 0) {
-      this.energy = 0;
+      this.energy = Math.max(0, this.energy);
+      this.health = Math.max(0, this.health);
       this.alive = false;
 
+      const cause =
+        this.health <= 0
+          ? 'health depletion/starvation'
+          : 'energy depletion';
+
       this.engine.recordEvent(
-        `DEATH: ${this.name} (${this.occupation}) has died.`
+        `DEATH: ${this.name} (${this.occupation}) has died due to ${cause}.`
       );
     }
   }
@@ -191,14 +223,11 @@ export default class CivilAgent {
         agent.wealth >= 3
       );
 
-    if (partners.length === 0) {
-      return false;
-    }
+    if (partners.length === 0) return false;
 
     partners.sort((a, b) => a.energy - b.energy);
 
     const buyer = partners[0];
-
     const previousEnergy = buyer.energy;
 
     buyer.wealth -= 3;
@@ -217,12 +246,10 @@ export default class CivilAgent {
     return true;
   }
 
-  healNearbyCitizen() {
-    if (this.occupation !== 'Doctor' || !this.alive) {
-      return false;
-    }
+  checkNearbyCitizens() {
+    this.lastDoctorVisitStep = this.stepCount;
 
-    if (this.wealth < 2) {
+    if (this.occupation !== 'Doctor' || !this.alive) {
       return false;
     }
 
@@ -232,7 +259,7 @@ export default class CivilAgent {
       if (
         agent.id === this.id ||
         !agent.alive ||
-        agent.health >= 90
+        (agent.fed && agent.health >= 100)
       ) {
         return false;
       }
@@ -249,9 +276,41 @@ export default class CivilAgent {
       return false;
     }
 
-    patients.sort((a, b) => a.health - b.health);
+    // Hungry citizens get priority, then the least healthy citizen.
+    patients.sort((a, b) => {
+      if (a.fed !== b.fed) {
+        return Number(a.fed) - Number(b.fed);
+      }
+
+      return a.health - b.health;
+    });
 
     const patient = patients[0];
+
+    this.engine.totalCheckups++;
+
+    this.engine.recordEvent(
+      `CHECKUP: Doctor ${this.name} examined ${patient.name}. Health: ${patient.health}. Fed: ${patient.fed ? 'Yes' : 'No'}. Consecutive hungry cycles: ${patient.consecutiveHungryCycles}.`
+    );
+
+    // A checkup can identify starvation even when treatment is not possible.
+    if (patient.health >= 100) {
+      this.engine.recordEvent(
+        `MEDICAL UPDATE: ${patient.name} is hungry. Food is required to stop starvation.`
+      );
+
+      return true;
+    }
+
+    // Treatment requires the doctor to have sufficient wealth.
+    if (this.wealth < 2) {
+      this.engine.recordEvent(
+        `MEDICAL UPDATE: Doctor ${this.name} cannot treat ${patient.name} because the doctor does not have enough wealth.`
+      );
+
+      return true;
+    }
+
     const previousHealth = patient.health;
 
     this.wealth -= 2;
@@ -261,10 +320,7 @@ export default class CivilAgent {
       patient.health + 15
     );
 
-    this.lastTreatmentStep = this.stepCount;
-
-    this.engine.totalTreatments =
-      (this.engine.totalTreatments || 0) + 1;
+    this.engine.totalTreatments++;
 
     this.engine.recordEvent(
       `TREATMENT: Doctor ${this.name} treated ${patient.name}. Health: ${previousHealth} -> ${patient.health}. Treatment cost: 2 wealth.`
@@ -288,7 +344,10 @@ export default class CivilAgent {
 
       alive: this.alive,
       age: this.age,
-      stepCount: this.stepCount
+      stepCount: this.stepCount,
+
+      fed: this.fed,
+      consecutiveHungryCycles: this.consecutiveHungryCycles
     };
   }
 }

@@ -11,16 +11,24 @@ export default class Engine {
     this.stepCount = 0;
     this.totalDeaths = 0;
     this.replenishmentCount = 0;
+
     this.totalResourcesGathered = 0;
     this.totalFoodProduced = 0;
+    this.totalFoodConsumed = 0;
+    this.totalFoodShortages = 0;
+
     this.totalTrades = 0;
     this.totalTreatments = 0;
+    this.totalCheckups = 0;
+
+    this.foodSupply = 0;
+    this.foodProductionInterval = 5;
+    this.foodProductionAmount = 5;
+    this.foodConsumptionInterval = 5;
+    this.foodConsumptionAmount = 1;
 
     this.events = [];
     this.nextEventId = 1;
-
-    this.foodProductionInterval = 5;
-    this.foodProductionAmount = 5;
 
     this.initialPopulation = 20;
     this.isRunning = false;
@@ -29,7 +37,6 @@ export default class Engine {
     this.nextAgentId = 1;
   }
 
-  // Record unique simulation events
   recordEvent(message) {
     const event = {
       id: this.nextEventId++,
@@ -39,7 +46,6 @@ export default class Engine {
 
     this.events.push(event);
 
-    // Keep the latest 200 events
     if (this.events.length > 200) {
       this.events.shift();
     }
@@ -57,10 +63,17 @@ export default class Engine {
     this.stepCount = 0;
     this.totalDeaths = 0;
     this.replenishmentCount = 0;
+
     this.totalResourcesGathered = 0;
     this.totalFoodProduced = 0;
+    this.totalFoodConsumed = 0;
+    this.totalFoodShortages = 0;
+
     this.totalTrades = 0;
     this.totalTreatments = 0;
+    this.totalCheckups = 0;
+
+    this.foodSupply = numAgents;
 
     this.events = [];
 
@@ -83,7 +96,7 @@ export default class Engine {
     }
 
     this.recordEvent(
-      `Civilization initialized with ${numAgents} citizens.`
+      `Civilization initialized with ${numAgents} citizens and ${this.foodSupply} starting food units.`
     );
 
     return this.getState();
@@ -99,24 +112,36 @@ export default class Engine {
     return agent;
   }
 
-  step() {
-    this.stepCount++;
-
-    for (const agent of Array.from(this.agents.values())) {
-      if (!agent.alive) continue;
-
-      agent.step();
-
+  removeDeadAgents() {
+    for (const agent of this.agents.values()) {
       if (!agent.alive) {
         this.grid.removeAgent(agent);
         this.agents.delete(agent.id);
         this.totalDeaths++;
       }
     }
+  }
+
+  step() {
+    this.stepCount++;
+
+    for (const agent of Array.from(this.agents.values())) {
+      if (!agent.alive) continue;
+      agent.step();
+    }
+
+    this.removeDeadAgents();
 
     if (this.stepCount % this.foodProductionInterval === 0) {
       this.produceFood();
     }
+
+    if (this.stepCount % this.foodConsumptionInterval === 0) {
+      this.consumeFood();
+    }
+
+    // Remove citizens who died from starvation.
+    this.removeDeadAgents();
 
     if (this.stepCount % 5 === 0) {
       for (const [key, amount] of this.resources.entries()) {
@@ -141,33 +166,65 @@ export default class Engine {
     return this.getState();
   }
 
-  // Farmer food production
   produceFood() {
+    let foodProducedThisCycle = 0;
+
     for (const farmer of this.agents.values()) {
       if (!farmer.alive || farmer.occupation !== 'Farmer') {
         continue;
       }
 
-      const key = `${farmer.x},${farmer.y}`;
-      const currentAmount = this.resources.get(key) || 0;
+      const actualProduction = this.foodProductionAmount;
 
-      const actualProduction = Math.min(
-        this.foodProductionAmount,
-        100 - currentAmount
+      this.foodSupply += actualProduction;
+      this.totalFoodProduced += actualProduction;
+      foodProducedThisCycle += actualProduction;
+
+      this.recordEvent(
+        `FARMING: ${farmer.name} produced ${actualProduction} food. Total food supply: ${this.foodSupply}.`
       );
+    }
 
-      if (actualProduction > 0) {
-        this.resources.set(
-          key,
-          currentAmount + actualProduction
-        );
+    if (foodProducedThisCycle === 0) {
+      this.recordEvent(
+        'FARMING: No living farmers available. No food was produced.'
+      );
+    }
+  }
 
-        this.totalFoodProduced += actualProduction;
+  consumeFood() {
+    let citizensFed = 0;
+    let citizensHungry = 0;
 
-        this.recordEvent(
-          `FARMING: ${farmer.name} produced ${actualProduction} food at (${farmer.x}, ${farmer.y}).`
-        );
+    const hungryCitizens = [];
+
+    for (const agent of this.agents.values()) {
+      if (!agent.alive) continue;
+
+      if (this.foodSupply >= this.foodConsumptionAmount) {
+        this.foodSupply -= this.foodConsumptionAmount;
+
+        agent.receiveFood();
+
+        citizensFed++;
+        this.totalFoodConsumed += this.foodConsumptionAmount;
+      } else {
+        agent.experienceFoodShortage();
+
+        citizensHungry++;
+        hungryCitizens.push(agent.name);
+        this.totalFoodShortages++;
       }
+    }
+
+    this.recordEvent(
+      `FOOD: ${citizensFed} citizens received food. ${citizensHungry} citizens could not receive food. Food consumed: ${citizensFed * this.foodConsumptionAmount}. Remaining food: ${this.foodSupply}.`
+    );
+
+    if (hungryCitizens.length > 0) {
+      this.recordEvent(
+        `FOOD SHORTAGE: Citizens without food: ${hungryCitizens.join(', ')}.`
+      );
     }
   }
 
@@ -261,6 +318,8 @@ export default class Engine {
 
     let healthyCitizens = 0;
     let unhealthyCitizens = 0;
+    let fedCitizens = 0;
+    let hungryCitizens = 0;
 
     for (const agent of this.agents.values()) {
       if (!agent.alive) continue;
@@ -274,6 +333,12 @@ export default class Engine {
       } else {
         unhealthyCitizens++;
       }
+
+      if (agent.fed) {
+        fedCitizens++;
+      } else {
+        hungryCitizens++;
+      }
     }
 
     return {
@@ -284,9 +349,18 @@ export default class Engine {
       replenishmentCount: this.replenishmentCount,
 
       totalResourcesGathered: this.totalResourcesGathered,
+
       totalFoodProduced: this.totalFoodProduced,
+      totalFoodConsumed: this.totalFoodConsumed,
+      totalFoodShortages: this.totalFoodShortages,
+      foodSupply: this.foodSupply,
+
+      fedCitizens,
+      hungryCitizens,
+
       totalTrades: this.totalTrades,
       totalTreatments: this.totalTreatments,
+      totalCheckups: this.totalCheckups,
 
       healthyCitizens,
       unhealthyCitizens,
