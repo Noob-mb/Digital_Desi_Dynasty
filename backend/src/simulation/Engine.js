@@ -39,25 +39,21 @@ export default class Engine {
     this.reproductionInterval = 10;
     this.reproductionCooldown = 120;
     this.reproductionChance = 0.75;
-    this.reproductionRadius = 20;
+    this.reproductionRadius = 10;
     this.maxPopulation = 100;
 
-    this.reproductionStats = {
-      eligibleMales: 0,
-      eligibleFemales: 0,
-      oppositeSexPairs: 0,
-      nearbyPairs: 0,
-      attempts: 0,
-      failedAttempts: 0,
-      successfulBirths: 0
-    };
+    this.reproductionStats = this.createReproductionStats();
 
     this.initialPopulation = 20;
 
-    // Population history: one snapshot every five simulation steps.
     this.populationHistory = [];
     this.populationHistoryInterval = 5;
     this.maxPopulationHistory = 60;
+
+    // Civilization survival and recovery tracking.
+    this.criticalPopulationThreshold = 0;
+    this.hasEnteredCritical = false;
+    this.collapseStep = null;
 
     this.events = [];
     this.nextEventId = 1;
@@ -66,10 +62,20 @@ export default class Engine {
     this.intervalId = null;
     this.tickRate = 1000;
 
-    // 60 simulation steps = 1 simulated year.
     this.ageInterval = 60;
-
     this.nextAgentId = 1;
+  }
+
+  createReproductionStats() {
+    return {
+      eligibleMales: 0,
+      eligibleFemales: 0,
+      oppositeSexPairs: 0,
+      nearbyPairs: 0,
+      attempts: 0,
+      failedAttempts: 0,
+      successfulBirths: 0
+    };
   }
 
   recordEvent(message) {
@@ -115,15 +121,7 @@ export default class Engine {
     this.totalTreatments = 0;
     this.totalCheckups = 0;
 
-    this.reproductionStats = {
-      eligibleMales: 0,
-      eligibleFemales: 0,
-      oppositeSexPairs: 0,
-      nearbyPairs: 0,
-      attempts: 0,
-      failedAttempts: 0,
-      successfulBirths: 0
-    };
+    this.reproductionStats = this.createReproductionStats();
 
     this.foodSupply = numAgents;
 
@@ -132,6 +130,15 @@ export default class Engine {
 
     this.nextAgentId = 1;
     this.initialPopulation = numAgents;
+
+    // Critical population = 25% of initial population.
+    this.criticalPopulationThreshold = Math.max(
+      1,
+      Math.ceil(numAgents * 0.25)
+    );
+
+    this.hasEnteredCritical = false;
+    this.collapseStep = null;
 
     this.populationHistory = [];
 
@@ -155,7 +162,7 @@ export default class Engine {
     this.recordPopulationSnapshot();
 
     this.recordEvent(
-      `Civilization initialized with ${numAgents} citizens, balanced initial sex distribution, and ${this.foodSupply} starting food units.`
+      `Civilization initialized with ${numAgents} citizens and ${this.foodSupply} starting food units. Critical population threshold: ${this.criticalPopulationThreshold}.`
     );
 
     return this.getState();
@@ -193,7 +200,6 @@ export default class Engine {
     }
   }
 
-  // Save population data for the population trend chart.
   recordPopulationSnapshot() {
     const snapshot = {
       step: this.stepCount,
@@ -206,7 +212,6 @@ export default class Engine {
     const lastSnapshot =
       this.populationHistory[this.populationHistory.length - 1];
 
-    // Update an existing snapshot instead of duplicating its step.
     if (lastSnapshot && lastSnapshot.step === this.stepCount) {
       this.populationHistory[
         this.populationHistory.length - 1
@@ -220,6 +225,63 @@ export default class Engine {
     if (this.populationHistory.length > this.maxPopulationHistory) {
       this.populationHistory.shift();
     }
+  }
+
+  getRecentPopulationChange() {
+    const historyLength = this.populationHistory.length;
+
+    if (historyLength < 2) return 0;
+
+    const latest = this.populationHistory[historyLength - 1];
+    const previous = this.populationHistory[historyLength - 2];
+
+    return latest.population - previous.population;
+  }
+
+  getCivilizationStatus() {
+    const currentPopulation = this.agents.size;
+
+    if (currentPopulation === 0) {
+      if (this.collapseStep === null) {
+        this.collapseStep = this.stepCount;
+
+        this.recordEvent(
+          `CIVILIZATION COLLAPSED: No citizens remain alive at step ${this.stepCount}.`
+        );
+      }
+
+      return 'Collapsed';
+    }
+
+    if (
+      currentPopulation <= this.criticalPopulationThreshold
+    ) {
+      if (!this.hasEnteredCritical) {
+        this.hasEnteredCritical = true;
+
+        this.recordEvent(
+          `CIVILIZATION CRITICAL: Population has fallen to ${currentPopulation}. Critical threshold: ${this.criticalPopulationThreshold}.`
+        );
+      }
+
+      return 'Critical';
+    }
+
+    const recentChange = this.getRecentPopulationChange();
+
+    if (this.hasEnteredCritical && recentChange > 0) {
+      return 'Recovering';
+    }
+
+    if (recentChange < 0) {
+      return 'Declining';
+    }
+
+    if (recentChange > 0) {
+      return 'Growing';
+    }
+
+    return 'Stable';
   }
 
   getPopulationMetrics() {
@@ -244,26 +306,15 @@ export default class Engine {
       populationStatus = 'Declining';
     }
 
-    const historyLength = this.populationHistory.length;
+    const recentPopulationChange =
+      this.getRecentPopulationChange();
 
-    let recentPopulationChange = 0;
     let populationTrend = 'Stable';
 
-    if (historyLength >= 2) {
-      const latest =
-        this.populationHistory[historyLength - 1];
-
-      const previous =
-        this.populationHistory[historyLength - 2];
-
-      recentPopulationChange =
-        latest.population - previous.population;
-
-      if (recentPopulationChange > 0) {
-        populationTrend = 'Growing';
-      } else if (recentPopulationChange < 0) {
-        populationTrend = 'Declining';
-      }
+    if (recentPopulationChange > 0) {
+      populationTrend = 'Growing';
+    } else if (recentPopulationChange < 0) {
+      populationTrend = 'Declining';
     }
 
     return {
@@ -276,17 +327,31 @@ export default class Engine {
 
       actualPopulationChange,
       naturalPopulationChange,
+
       populationGrowthRate: Number(
         populationGrowthRate.toFixed(2)
       ),
 
       populationStatus,
       recentPopulationChange,
-      populationTrend
+      populationTrend,
+
+      criticalPopulationThreshold:
+        this.criticalPopulationThreshold,
+
+      civilizationStatus: this.getCivilizationStatus(),
+      hasEnteredCritical: this.hasEnteredCritical,
+      collapseStep: this.collapseStep
     };
   }
 
   step() {
+    // Once collapsed, the civilization remains collapsed.
+    if (this.agents.size === 0) {
+      this.getCivilizationStatus();
+      return this.getState();
+    }
+
     this.stepCount++;
 
     for (const agent of Array.from(this.agents.values())) {
@@ -320,21 +385,15 @@ export default class Engine {
       this.processReproduction();
     }
 
-    // Emergency replenishment is tracked separately from births.
-    if (this.agents.size < 3) {
-      const newAgent = this.spawnAgent({ age: 18 });
+    // No automatic population replenishment.
+    // Population can now decline naturally and reach zero.
 
-      this.replenishmentCount++;
-
-      this.recordEvent(
-        `POPULATION: ${newAgent.name} joined through emergency replenishment. Replenishments: ${this.replenishmentCount}.`
-      );
-    }
-
-    // Record the population after all events for this step.
     if (this.stepCount % this.populationHistoryInterval === 0) {
       this.recordPopulationSnapshot();
     }
+
+    // Detect critical population and collapse.
+    this.getCivilizationStatus();
 
     return this.getState();
   }
@@ -459,7 +518,7 @@ export default class Engine {
       this.reproductionStats.successfulBirths++;
 
       this.recordEvent(
-        `BIRTH: ${newborn.name} was born to ${citizen.name} and ${partner.name}. Newborn age: 0 years. Population: ${this.agents.size}.`
+        `BIRTH: ${newborn.name} was born to ${citizen.name} and ${partner.name}. Population: ${this.agents.size}.`
       );
     }
   }
@@ -534,7 +593,7 @@ export default class Engine {
   }
 
   start(io) {
-    if (this.isRunning) return;
+    if (this.isRunning || this.agents.size === 0) return;
 
     this.isRunning = true;
 
@@ -548,6 +607,10 @@ export default class Engine {
 
         io.emit('simulation-state', state);
         io.emit('simulationState', state);
+      }
+
+      if (this.agents.size === 0) {
+        this.stop();
       }
     }, this.tickRate);
   }
