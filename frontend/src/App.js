@@ -24,21 +24,13 @@ function getAgentColor(id) {
   return colors[value % colors.length];
 }
 
-// Calculate life stage directly from numerical age
 function calculateAgeGroup(age) {
   const numericAge = Number(age);
 
-  if (!Number.isFinite(numericAge)) {
-    return 'Unknown';
-  }
-
-  if (numericAge <= 12) {
-    return 'Child';
-  }
-
-  if (numericAge <= 59) {
-    return 'Adult';
-  }
+  if (!Number.isFinite(numericAge)) return 'Unknown';
+  if (numericAge <= 12) return 'Child';
+  if (numericAge <= 17) return 'Teenager';
+  if (numericAge <= 59) return 'Adult';
 
   return 'Elderly';
 }
@@ -55,6 +47,10 @@ function App() {
     resources: 0,
     population: [],
     deaths: 0,
+    births: 0,
+    starvationDeaths: 0,
+    healthDeaths: 0,
+    energyDeaths: 0,
     gathered: 0,
     foodProduced: 0,
     foodSupply: 0,
@@ -68,6 +64,7 @@ function App() {
 
     ageGroups: {
       children: 0,
+      teenagers: 0,
       adults: 0,
       elderly: 0,
       unknown: 0
@@ -92,7 +89,6 @@ function App() {
 
   const handleLogScroll = () => {
     const container = logContainerRef.current;
-
     if (!container) return;
 
     const distanceFromBottom =
@@ -118,9 +114,7 @@ function App() {
     const handleState = state => {
       if (!state) return;
 
-      const alive = (state.agents || []).filter(
-        agent => agent.alive
-      );
+      const alive = (state.agents || []).filter(agent => agent.alive);
 
       if (canvasRef.current) {
         renderCanvas(state, canvasRef.current);
@@ -147,7 +141,6 @@ function App() {
         agent => (agent.health ?? 100) < 90
       ).length;
 
-      // Build citizen profiles using numerical age
       const population = alive.map(agent => {
         const age = Number(agent.age);
         const validAge = Number.isFinite(age);
@@ -155,28 +148,27 @@ function App() {
         return {
           id: agent.id,
           name: agent.name || agent.id,
-          occupation: agent.occupation || 'Citizen',
-
+          occupation: agent.occupation || 'None',
           energy: agent.energy ?? 0,
           health: agent.health ?? 100,
           wealth: agent.wealth ?? 0,
-
           age: validAge ? age : 'N/A',
           ageGroup: calculateAgeGroup(agent.age),
           ageProgress: agent.ageProgress ?? 0,
-
           fed: agent.fed ?? true,
           consecutiveHungryCycles:
             agent.consecutiveHungryCycles ?? 0,
-
           color: getAgentColor(agent.id)
         };
       });
 
-      // Calculate age distribution from the actual citizen profiles
       const ageGroups = {
         children: population.filter(
           agent => agent.ageGroup === 'Child'
+        ).length,
+
+        teenagers: population.filter(
+          agent => agent.ageGroup === 'Teenager'
         ).length,
 
         adults: population.filter(
@@ -202,6 +194,12 @@ function App() {
         population,
 
         deaths: state.totalDeaths ?? 0,
+        births: state.totalBirths ?? 0,
+
+        starvationDeaths: state.totalStarvationDeaths ?? 0,
+        healthDeaths: state.totalHealthDeaths ?? 0,
+        energyDeaths: state.totalEnergyDeaths ?? 0,
+
         gathered: state.totalResourcesGathered ?? 0,
         foodProduced: state.totalFoodProduced ?? 0,
         foodSupply: state.foodSupply ?? 0,
@@ -218,15 +216,12 @@ function App() {
         unhealthyCitizens:
           state.unhealthyCitizens ?? unhealthyCitizens,
 
-        // Always use frontend calculation instead of potentially stale backend counts
         ageGroups,
-
         occupations: state.occupationCounts || occupations
       });
 
       setRunning(Boolean(state.isRunning));
 
-      // Display only new unique events
       if (Array.isArray(state.events)) {
         const newEvents = state.events.filter(
           event => event.id > lastEventIdRef.current
@@ -253,10 +248,8 @@ function App() {
 
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
-
     socket.on('simulationState', handleState);
     socket.on('simulation-state', handleState);
-
     socket.on('event', handleEvent);
 
     if (socket.connected) {
@@ -266,10 +259,8 @@ function App() {
     return () => {
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
-
       socket.off('simulationState', handleState);
       socket.off('simulation-state', handleState);
-
       socket.off('event', handleEvent);
     };
   }, [addLog]);
@@ -300,13 +291,10 @@ function App() {
 
   return (
     <div className="game-container">
-
       <div className="header">
-
         <h1>Digital Desi Dynasty</h1>
 
         <div className="controls">
-
           <input
             type="number"
             min="1"
@@ -314,10 +302,7 @@ function App() {
             value={numAgents}
             onChange={e =>
               setNumAgents(
-                Math.max(
-                  1,
-                  Math.min(100, Number(e.target.value))
-                )
+                Math.max(1, Math.min(100, Number(e.target.value)))
               )
             }
             className="agent-input"
@@ -339,15 +324,19 @@ function App() {
           >
             Reset
           </button>
-
         </div>
 
         <div className="stats-bar">
-
           <span>Step: <strong>{stats.step}</strong></span>
           <span>Population: <strong>{stats.agents}</strong></span>
           <span>Resource Cells: <strong>{stats.resources}</strong></span>
           <span>Deaths: <strong>{stats.deaths}</strong></span>
+
+          <span>Total Births: <strong>{stats.births}</strong></span>
+          <span>Starvation Deaths: <strong>{stats.starvationDeaths}</strong></span>
+          <span>Health Deaths: <strong>{stats.healthDeaths}</strong></span>
+          <span>Energy Deaths: <strong>{stats.energyDeaths}</strong></span>
+
           <span>Resources Gathered: <strong>{stats.gathered}</strong></span>
           <span>Food Produced: <strong>{stats.foodProduced}</strong></span>
           <span>Food Supply: <strong>{stats.foodSupply}</strong></span>
@@ -358,12 +347,10 @@ function App() {
           <span>
             Server: <strong>{connected ? 'Connected' : 'Disconnected'}</strong>
           </span>
-
         </div>
       </div>
 
       <div className="main-area">
-
         <div className="canvas-wrapper">
           <canvas
             ref={canvasRef}
@@ -372,14 +359,11 @@ function App() {
         </div>
 
         <div className="sidebar">
-
           {/* HEALTH MONITORING */}
           <div className="health-panel">
-
             <h3>Citizen Health Monitoring</h3>
 
             <div className="health-summary">
-
               <div className="health-stat">
                 <span>Healthy Citizens</span>
                 <strong>{stats.healthyCitizens}</strong>
@@ -389,7 +373,6 @@ function App() {
                 <span>Unhealthy Citizens</span>
                 <strong>{stats.unhealthyCitizens}</strong>
               </div>
-
             </div>
 
             <div className="health-stat">
@@ -401,12 +384,10 @@ function App() {
               <span>Total Doctor Checkups</span>
               <strong>{stats.checkups}</strong>
             </div>
-
           </div>
 
           {/* AGE DISTRIBUTION */}
           <div className="population-panel">
-
             <h3>Population Age Distribution</h3>
 
             <div className="occupation-row">
@@ -415,7 +396,12 @@ function App() {
             </div>
 
             <div className="occupation-row">
-              <span>Adults (13–59)</span>
+              <span>Teenagers (13–17)</span>
+              <strong>{stats.ageGroups.teenagers}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Adults (18–59)</span>
               <strong>{stats.ageGroups.adults}</strong>
             </div>
 
@@ -430,28 +416,22 @@ function App() {
                 <strong>{stats.ageGroups.unknown}</strong>
               </div>
             )}
-
           </div>
 
           {/* CITIZEN PROFILES */}
           <div className="population-panel">
-
             <h3>Citizen Profiles</h3>
 
             <ul>
               {stats.population.map(agent => (
-
                 <li key={agent.id}>
-
                   <span
                     className="agent-dot"
                     style={{ backgroundColor: agent.color }}
                   />
 
                   <div className="citizen-details">
-
                     <strong>{agent.name}</strong>
-
                     <span>Occupation: {agent.occupation}</span>
                     <span>Age: {agent.age} years</span>
                     <span>Life Stage: {agent.ageGroup}</span>
@@ -466,28 +446,22 @@ function App() {
                     <span>
                       Consecutive Hungry Cycles: {agent.consecutiveHungryCycles}
                     </span>
-
                   </div>
-
                 </li>
-
               ))}
             </ul>
 
             {stats.population.length === 0 && (
               <p>No citizens available.</p>
             )}
-
           </div>
 
           {/* OCCUPATION DISTRIBUTION */}
           <div className="occupation-panel">
-
             <h3>Occupation Distribution</h3>
 
             {Object.entries(stats.occupations).map(
               ([occupation, count]) => (
-
                 <div
                   className="occupation-row"
                   key={occupation}
@@ -495,15 +469,12 @@ function App() {
                   <span>{occupation}</span>
                   <strong>{count}</strong>
                 </div>
-
               )
             )}
-
           </div>
 
           {/* LIVE ACTIVITY LOG */}
           <div className="log-panel">
-
             <h3>Live Citizen Activity Log</h3>
 
             <div
@@ -511,26 +482,20 @@ function App() {
               ref={logContainerRef}
               onScroll={handleLogScroll}
             >
-
               {log.map((entry, index) => (
-
                 <div
                   key={index}
                   className="log-entry"
                 >
                   {entry}
                 </div>
-
               ))}
 
               {log.length === 0 && (
                 <p>Waiting for citizen activities...</p>
               )}
-
             </div>
-
           </div>
-
         </div>
       </div>
     </div>

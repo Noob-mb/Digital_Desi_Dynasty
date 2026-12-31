@@ -9,7 +9,14 @@ export default class Engine {
     this.resources = new Map();
 
     this.stepCount = 0;
+
     this.totalDeaths = 0;
+    this.totalNaturalDeaths = 0;
+    this.totalStarvationDeaths = 0;
+    this.totalEnergyDeaths = 0;
+    this.totalHealthDeaths = 0;
+
+    this.totalBirths = 0;
     this.replenishmentCount = 0;
 
     this.totalResourcesGathered = 0;
@@ -22,19 +29,42 @@ export default class Engine {
     this.totalCheckups = 0;
 
     this.foodSupply = 0;
+
     this.foodProductionInterval = 5;
     this.foodProductionAmount = 5;
+
     this.foodConsumptionInterval = 5;
     this.foodConsumptionAmount = 1;
+
+    // Reproduction configuration.
+    this.reproductionInterval = 10;
+    this.reproductionCooldown = 120;
+    this.reproductionChance = 0.75;
+    this.reproductionRadius = 20;
+    this.maxPopulation = 100;
+
+    this.reproductionStats = {
+      eligibleMales: 0,
+      eligibleFemales: 0,
+      oppositeSexPairs: 0,
+      nearbyPairs: 0,
+      attempts: 0,
+      failedAttempts: 0,
+      successfulBirths: 0
+    };
 
     this.events = [];
     this.nextEventId = 1;
 
     this.initialPopulation = 20;
+
     this.isRunning = false;
     this.intervalId = null;
     this.tickRate = 1000;
+
+    // 60 simulation steps = 1 simulated year.
     this.ageInterval = 60;
+
     this.nextAgentId = 1;
   }
 
@@ -62,7 +92,14 @@ export default class Engine {
     this.resources.clear();
 
     this.stepCount = 0;
+
     this.totalDeaths = 0;
+    this.totalNaturalDeaths = 0;
+    this.totalStarvationDeaths = 0;
+    this.totalEnergyDeaths = 0;
+    this.totalHealthDeaths = 0;
+
+    this.totalBirths = 0;
     this.replenishmentCount = 0;
 
     this.totalResourcesGathered = 0;
@@ -74,13 +111,25 @@ export default class Engine {
     this.totalTreatments = 0;
     this.totalCheckups = 0;
 
+    this.reproductionStats = {
+      eligibleMales: 0,
+      eligibleFemales: 0,
+      oppositeSexPairs: 0,
+      nearbyPairs: 0,
+      attempts: 0,
+      failedAttempts: 0,
+      successfulBirths: 0
+    };
+
     this.foodSupply = numAgents;
 
     this.events = [];
+    this.nextEventId = 1;
 
     this.nextAgentId = 1;
     this.initialPopulation = numAgents;
 
+    // Generate resources across the grid.
     for (let x = 0; x < this.grid.width; x++) {
       for (let y = 0; y < this.grid.height; y++) {
         if (Math.random() < 0.15) {
@@ -92,20 +141,24 @@ export default class Engine {
       }
     }
 
+    // Start with approximately balanced sexes.
     for (let i = 0; i < numAgents; i++) {
-      this.spawnAgent();
+      const sex = i % 2 === 0 ? 'Female' : 'Male';
+
+      this.spawnAgent({ sex });
     }
 
     this.recordEvent(
-      `Civilization initialized with ${numAgents} citizens and ${this.foodSupply} starting food units.`
+      `Civilization initialized with ${numAgents} citizens, balanced initial sex distribution, and ${this.foodSupply} starting food units.`
     );
 
     return this.getState();
   }
 
-  spawnAgent() {
+  spawnAgent(options = {}) {
     const id = `agent_${this.nextAgentId++}`;
-    const agent = new CivilAgent(id, this);
+
+    const agent = new CivilAgent(id, this, options);
 
     this.agents.set(id, agent);
     this.grid.addAgent(agent);
@@ -114,11 +167,22 @@ export default class Engine {
   }
 
   removeDeadAgents() {
-    for (const agent of this.agents.values()) {
+    for (const agent of Array.from(this.agents.values())) {
       if (!agent.alive) {
+        this.totalDeaths++;
+
+        if (agent.deathCause === 'old age') {
+          this.totalNaturalDeaths++;
+        } else if (agent.deathCause === 'starvation') {
+          this.totalStarvationDeaths++;
+        } else if (agent.deathCause === 'energy depletion') {
+          this.totalEnergyDeaths++;
+        } else if (agent.deathCause === 'health depletion') {
+          this.totalHealthDeaths++;
+        }
+
         this.grid.removeAgent(agent);
         this.agents.delete(agent.id);
-        this.totalDeaths++;
       }
     }
   }
@@ -126,37 +190,47 @@ export default class Engine {
   step() {
     this.stepCount++;
 
+    // Every living citizen performs their individual actions.
     for (const agent of Array.from(this.agents.values())) {
       if (!agent.alive) continue;
+
       agent.step();
     }
 
     this.removeDeadAgents();
 
+    // Farmers produce food.
     if (this.stepCount % this.foodProductionInterval === 0) {
       this.produceFood();
     }
 
+    // All living citizens consume food.
     if (this.stepCount % this.foodConsumptionInterval === 0) {
       this.consumeFood();
     }
 
-    // Remove citizens who died from starvation.
     this.removeDeadAgents();
 
+    // Natural resource regeneration.
     if (this.stepCount % 5 === 0) {
       for (const [key, amount] of this.resources.entries()) {
         if (amount < 100) {
-          this.resources.set(
-            key,
-            Math.min(100, amount + 2)
-          );
+          this.resources.set(key, Math.min(100, amount + 2));
         }
       }
     }
 
+    // Autonomous reproduction.
+    if (this.stepCount % this.reproductionInterval === 0) {
+      this.processReproduction();
+    }
+
+    // Emergency population replenishment.
     if (this.agents.size < 3) {
-      const newAgent = this.spawnAgent();
+      const newAgent = this.spawnAgent({
+        age: 18
+      });
+
       this.replenishmentCount++;
 
       this.recordEvent(
@@ -167,11 +241,140 @@ export default class Engine {
     return this.getState();
   }
 
+  processReproduction() {
+    const eligibleCitizens = Array.from(
+      this.agents.values()
+    ).filter(agent =>
+      agent.alive &&
+      agent.age >= 18 &&
+      agent.age <= 40 &&
+      agent.health >= 70 &&
+      agent.energy >= 50 &&
+      agent.fed &&
+      this.stepCount - agent.lastReproductionStep >=
+        this.reproductionCooldown
+    );
+
+    const males = eligibleCitizens.filter(
+      agent => agent.sex === 'Male'
+    );
+
+    const females = eligibleCitizens.filter(
+      agent => agent.sex === 'Female'
+    );
+
+    let oppositeSexPairs = 0;
+    let nearbyPairs = 0;
+
+    for (const male of males) {
+      for (const female of females) {
+        oppositeSexPairs++;
+
+        const distance = Math.max(
+          Math.abs(male.x - female.x),
+          Math.abs(male.y - female.y)
+        );
+
+        if (distance <= this.reproductionRadius) {
+          nearbyPairs++;
+        }
+      }
+    }
+
+    this.reproductionStats.eligibleMales = males.length;
+    this.reproductionStats.eligibleFemales = females.length;
+    this.reproductionStats.oppositeSexPairs = oppositeSexPairs;
+    this.reproductionStats.nearbyPairs = nearbyPairs;
+
+    this.recordEvent(
+      `REPRODUCTION CHECK: Eligible males: ${males.length}, eligible females: ${females.length}, opposite-sex pairs: ${oppositeSexPairs}, nearby pairs: ${nearbyPairs}.`
+    );
+
+    if (this.agents.size >= this.maxPopulation) {
+      this.recordEvent(
+        'REPRODUCTION: Maximum population limit reached.'
+      );
+
+      return;
+    }
+
+    const pairedCitizens = new Set();
+
+    for (const citizen of eligibleCitizens) {
+      if (
+        pairedCitizens.has(citizen.id) ||
+        this.agents.size >= this.maxPopulation
+      ) {
+        continue;
+      }
+
+      const potentialPartners = eligibleCitizens.filter(partner => {
+        if (
+          partner.id === citizen.id ||
+          pairedCitizens.has(partner.id) ||
+          partner.sex === citizen.sex
+        ) {
+          return false;
+        }
+
+        const distance = Math.max(
+          Math.abs(partner.x - citizen.x),
+          Math.abs(partner.y - citizen.y)
+        );
+
+        return distance <= this.reproductionRadius;
+      });
+
+      if (potentialPartners.length === 0) continue;
+
+      const partner =
+        potentialPartners[
+          Math.floor(Math.random() * potentialPartners.length)
+        ];
+
+      pairedCitizens.add(citizen.id);
+      pairedCitizens.add(partner.id);
+
+      this.reproductionStats.attempts++;
+
+      if (Math.random() > this.reproductionChance) {
+        this.reproductionStats.failedAttempts++;
+
+        this.recordEvent(
+          `REPRODUCTION FAILED: ${citizen.name} and ${partner.name} did not produce a birth in this attempt.`
+        );
+
+        continue;
+      }
+
+      citizen.lastReproductionStep = this.stepCount;
+      partner.lastReproductionStep = this.stepCount;
+
+      const newborn = this.spawnAgent({
+        age: 0,
+        x: citizen.x,
+        y: citizen.y,
+        parentIds: [citizen.id, partner.id]
+      });
+
+      this.totalBirths++;
+      this.reproductionStats.successfulBirths++;
+
+      this.recordEvent(
+        `BIRTH: ${newborn.name} was born to ${citizen.name} and ${partner.name}. Newborn age: 0 years. Population: ${this.agents.size}.`
+      );
+    }
+  }
+
   produceFood() {
     let foodProducedThisCycle = 0;
 
     for (const farmer of this.agents.values()) {
-      if (!farmer.alive || farmer.occupation !== 'Farmer') {
+      if (
+        !farmer.alive ||
+        farmer.age < 18 ||
+        farmer.occupation !== 'Farmer'
+      ) {
         continue;
       }
 
@@ -188,7 +391,7 @@ export default class Engine {
 
     if (foodProducedThisCycle === 0) {
       this.recordEvent(
-        'FARMING: No living farmers available. No food was produced.'
+        'FARMING: No living adult farmers available. No food was produced.'
       );
     }
   }
@@ -212,8 +415,11 @@ export default class Engine {
       } else {
         agent.experienceFoodShortage();
 
+        if (!agent.alive) continue;
+
         citizensHungry++;
         hungryCitizens.push(agent.name);
+
         this.totalFoodShortages++;
       }
     }
@@ -263,6 +469,7 @@ export default class Engine {
 
   reset() {
     this.stop();
+
     return this.initialize(this.initialPopulation);
   }
 
@@ -319,6 +526,7 @@ export default class Engine {
 
     let healthyCitizens = 0;
     let childCitizens = 0;
+    let teenagerCitizens = 0;
     let adultCitizens = 0;
     let elderlyCitizens = 0;
     let unhealthyCitizens = 0;
@@ -328,7 +536,10 @@ export default class Engine {
     for (const agent of this.agents.values()) {
       if (!agent.alive) continue;
 
-      if (occupationCounts[agent.occupation] !== undefined) {
+      if (
+        agent.occupation &&
+        occupationCounts[agent.occupation] !== undefined
+      ) {
         occupationCounts[agent.occupation]++;
       }
 
@@ -337,13 +548,18 @@ export default class Engine {
       } else {
         unhealthyCitizens++;
       }
-      if (agent.ageGroup === 'Child') {
-  childCitizens++;
-} else if (agent.ageGroup === 'Adult') {
-  adultCitizens++;
-} else if (agent.ageGroup === 'Elderly') {
-  elderlyCitizens++;
-}
+
+      const ageGroup = agent.getAgeGroup();
+
+      if (ageGroup === 'Child') {
+        childCitizens++;
+      } else if (ageGroup === 'Teenager') {
+        teenagerCitizens++;
+      } else if (ageGroup === 'Adult') {
+        adultCitizens++;
+      } else if (ageGroup === 'Elderly') {
+        elderlyCitizens++;
+      }
 
       if (agent.fed) {
         fedCitizens++;
@@ -357,7 +573,15 @@ export default class Engine {
       population: this.agents.size,
 
       totalDeaths: this.totalDeaths,
+      totalNaturalDeaths: this.totalNaturalDeaths,
+      totalStarvationDeaths: this.totalStarvationDeaths,
+      totalEnergyDeaths: this.totalEnergyDeaths,
+      totalHealthDeaths: this.totalHealthDeaths,
+
+      totalBirths: this.totalBirths,
       replenishmentCount: this.replenishmentCount,
+
+      reproductionStats: { ...this.reproductionStats },
 
       totalResourcesGathered: this.totalResourcesGathered,
 
@@ -374,12 +598,14 @@ export default class Engine {
       totalCheckups: this.totalCheckups,
 
       healthyCitizens,
-      ageGroups: {
-  children: childCitizens,
-  adults: adultCitizens,
-  elderly: elderlyCitizens
-},
       unhealthyCitizens,
+
+      ageGroups: {
+        children: childCitizens,
+        teenagers: teenagerCitizens,
+        adults: adultCitizens,
+        elderly: elderlyCitizens
+      },
 
       occupationCounts,
 

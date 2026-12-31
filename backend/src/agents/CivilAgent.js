@@ -1,9 +1,47 @@
 
 export default class CivilAgent {
-  constructor(id, engine) {
+  constructor(id, engine, options = {}) {
     this.id = id;
     this.engine = engine;
     this.name = `Citizen-${id.split('_')[1]}`;
+
+    this.energy = 100;
+    this.wealth = 0;
+    this.health = 100;
+    this.alive = true;
+    this.deathCause = null;
+
+    this.age = options.age ?? (Math.floor(Math.random() * 28) + 18);
+    this.ageProgress = 0;
+    this.lastAgeGroup = this.getAgeGroup();
+
+    this.sex = options.sex || (
+      Math.random() < 0.5 ? 'Female' : 'Male'
+    );
+
+    this.lastReproductionStep = -Infinity;
+    this.parentIds = options.parentIds || [];
+
+    this.stepCount = 0;
+    this.fed = true;
+    this.consecutiveHungryCycles = 0;
+
+    this.lastTradeStep = -5;
+    this.lastDoctorVisitStep = -5;
+
+    this.x = options.x ?? Math.floor(Math.random() * engine.grid.width);
+    this.y = options.y ?? Math.floor(Math.random() * engine.grid.height);
+
+    // Children and teenagers do not receive occupations.
+    this.occupation = null;
+
+    if (this.age >= 18) {
+      this.assignOccupation();
+    }
+  }
+
+  assignOccupation() {
+    if (this.occupation || this.age < 18) return;
 
     const occupations = [
       'Farmer', 'Farmer', 'Farmer', 'Farmer', 'Farmer',
@@ -13,36 +51,19 @@ export default class CivilAgent {
       'Doctor', 'Doctor', 'Doctor'
     ];
 
-    const citizenNumber = Number(id.split('_')[1]);
+    const citizenNumber = Number(this.id.split('_')[1]);
 
     this.occupation =
       occupations[(citizenNumber - 1) % occupations.length];
 
-    this.energy = 100;
-    this.wealth = 0;
-    this.health = 100;
-    this.alive = true;
-
-    // Age is measured in simulated years.
-    this.age = Math.floor(Math.random() * 28) + 18;
-    this.ageProgress = 0;
-
-    this.lastAgeGroup = this.getAgeGroup();
-
-    this.stepCount = 0;
-
-    this.fed = true;
-    this.consecutiveHungryCycles = 0;
-
-    this.lastTradeStep = -5;
-    this.lastDoctorVisitStep = -5;
-
-    this.x = Math.floor(Math.random() * engine.grid.width);
-    this.y = Math.floor(Math.random() * engine.grid.height);
+    this.engine.recordEvent(
+      `OCCUPATION: ${this.name} became a ${this.occupation} at age ${this.age}.`
+    );
   }
 
   getAgeGroup() {
     if (this.age <= 12) return 'Child';
+    if (this.age <= 17) return 'Teenager';
     if (this.age <= 59) return 'Adult';
     return 'Elderly';
   }
@@ -54,20 +75,16 @@ export default class CivilAgent {
 
     if (this.ageProgress >= ageInterval) {
       this.ageProgress = 0;
-
-      const previousAge = this.age;
       this.age++;
 
       const currentAgeGroup = this.getAgeGroup();
 
-      // Log major age milestones.
       if (this.age % 10 === 0) {
         this.engine.recordEvent(
           `AGEING: ${this.name} is now ${this.age} years old.`
         );
       }
 
-      // Log life-stage transitions.
       if (currentAgeGroup !== this.lastAgeGroup) {
         this.engine.recordEvent(
           `LIFE STAGE: ${this.name} transitioned from ${this.lastAgeGroup} to ${currentAgeGroup} at age ${this.age}.`
@@ -75,7 +92,19 @@ export default class CivilAgent {
 
         this.lastAgeGroup = currentAgeGroup;
       }
+
+      // A citizen receives an occupation only on reaching 18.
+      if (this.age === 18 && !this.occupation) {
+        this.assignOccupation();
+      }
     }
+
+    if (this.age >= 80) {
+      this.die('old age');
+      return false;
+    }
+
+    return true;
   }
 
   step() {
@@ -83,8 +112,7 @@ export default class CivilAgent {
 
     this.stepCount++;
 
-    // Update simulated age.
-    this.updateAge();
+    if (!this.updateAge()) return;
 
     const currentKey = `${this.x},${this.y}`;
     const currentResource =
@@ -96,12 +124,14 @@ export default class CivilAgent {
       this.randomMove();
     }
 
-    this.energy = Math.max(0, this.energy - 5);
+    // Reduced energy consumption to improve survival.
+    this.energy = Math.max(0, this.energy - 1);
 
     const key = `${this.x},${this.y}`;
     const available = this.engine.resources.get(key) || 0;
 
-    if (available > 0) {
+    // Only adults with occupations can perform work.
+    if (this.age >= 18 && this.occupation && available > 0) {
       const collectionLimit =
         this.occupation === 'Worker' ? 15 : 10;
 
@@ -140,16 +170,34 @@ export default class CivilAgent {
       this.checkNearbyCitizens();
     }
 
-    if (this.stepCount % 20 === 0) {
+    // Health naturally deteriorates once per simulated year.
+    if (this.stepCount % 60 === 0) {
       const previousHealth = this.health;
       this.health = Math.max(0, this.health - 1);
 
       this.engine.recordEvent(
-        `HEALTH: ${this.name} (${this.occupation}) health decreased from ${previousHealth} to ${this.health}.`
+        `HEALTH: ${this.name} (${this.occupation || 'No occupation'}) health decreased from ${previousHealth} to ${this.health}.`
       );
     }
 
     this.checkSurvival();
+  }
+
+  die(cause) {
+    if (!this.alive) return;
+
+    this.alive = false;
+    this.deathCause = cause;
+
+    if (cause === 'old age') {
+      this.engine.recordEvent(
+        `NATURAL DEATH: ${this.name} passed away at age ${this.age}.`
+      );
+    } else {
+      this.engine.recordEvent(
+        `DEATH: ${this.name} (${this.occupation || 'No occupation'}) died due to ${cause}.`
+      );
+    }
   }
 
   receiveFood() {
@@ -166,8 +214,9 @@ export default class CivilAgent {
     const previousEnergy = this.energy;
     const previousHealth = this.health;
 
-    this.energy = Math.max(0, this.energy - 10);
-    this.health = Math.max(0, this.health - 5);
+    // Food shortage still has consequences, but is less severe.
+    this.energy = Math.max(0, this.energy - 5);
+    this.health = Math.max(0, this.health - 2);
 
     this.engine.recordEvent(
       `STARVATION: ${this.name} missed a meal for ${this.consecutiveHungryCycles} consecutive cycle(s). Energy: ${previousEnergy} -> ${this.energy}. Health: ${previousHealth} -> ${this.health}.`
@@ -182,16 +231,18 @@ export default class CivilAgent {
     if (this.energy <= 0 || this.health <= 0) {
       this.energy = Math.max(0, this.energy);
       this.health = Math.max(0, this.health);
-      this.alive = false;
 
-      const cause =
-        this.health <= 0
-          ? 'health depletion/starvation'
-          : 'energy depletion';
+      let cause;
 
-      this.engine.recordEvent(
-        `DEATH: ${this.name} (${this.occupation}) has died due to ${cause}.`
-      );
+      if (!this.fed) {
+        cause = 'starvation';
+      } else if (this.health <= 0) {
+        cause = 'health depletion';
+      } else {
+        cause = 'energy depletion';
+      }
+
+      this.die(cause);
     }
   }
 
@@ -252,7 +303,11 @@ export default class CivilAgent {
   }
 
   trade() {
-    if (this.occupation !== 'Trader' || !this.alive) {
+    if (
+      this.occupation !== 'Trader' ||
+      !this.alive ||
+      this.age < 18
+    ) {
       return false;
     }
 
@@ -261,6 +316,7 @@ export default class CivilAgent {
       .filter(agent =>
         agent.id !== this.id &&
         agent.alive &&
+        agent.age >= 18 &&
         agent.occupation !== 'Trader' &&
         agent.energy < 80 &&
         agent.wealth >= 3
@@ -292,7 +348,11 @@ export default class CivilAgent {
   checkNearbyCitizens() {
     this.lastDoctorVisitStep = this.stepCount;
 
-    if (this.occupation !== 'Doctor' || !this.alive) {
+    if (
+      this.occupation !== 'Doctor' ||
+      !this.alive ||
+      this.age < 18
+    ) {
       return false;
     }
 
@@ -371,7 +431,7 @@ export default class CivilAgent {
     return {
       id: this.id,
       name: this.name,
-      occupation: this.occupation,
+      occupation: this.occupation || 'None',
 
       x: this.x,
       y: this.y,
@@ -381,9 +441,14 @@ export default class CivilAgent {
       wealth: this.wealth,
 
       alive: this.alive,
+      deathCause: this.deathCause,
+
       age: this.age,
       ageProgress: this.ageProgress,
       ageGroup: this.getAgeGroup(),
+
+      sex: this.sex,
+      parentIds: this.parentIds,
 
       stepCount: this.stepCount,
 
