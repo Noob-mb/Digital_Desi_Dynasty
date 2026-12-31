@@ -36,7 +36,6 @@ export default class Engine {
     this.foodConsumptionInterval = 5;
     this.foodConsumptionAmount = 1;
 
-    // Reproduction configuration.
     this.reproductionInterval = 10;
     this.reproductionCooldown = 120;
     this.reproductionChance = 0.75;
@@ -53,10 +52,15 @@ export default class Engine {
       successfulBirths: 0
     };
 
+    this.initialPopulation = 20;
+
+    // Population history: one snapshot every five simulation steps.
+    this.populationHistory = [];
+    this.populationHistoryInterval = 5;
+    this.maxPopulationHistory = 60;
+
     this.events = [];
     this.nextEventId = 1;
-
-    this.initialPopulation = 20;
 
     this.isRunning = false;
     this.intervalId = null;
@@ -129,7 +133,8 @@ export default class Engine {
     this.nextAgentId = 1;
     this.initialPopulation = numAgents;
 
-    // Generate resources across the grid.
+    this.populationHistory = [];
+
     for (let x = 0; x < this.grid.width; x++) {
       for (let y = 0; y < this.grid.height; y++) {
         if (Math.random() < 0.15) {
@@ -144,9 +149,10 @@ export default class Engine {
     // Start with approximately balanced sexes.
     for (let i = 0; i < numAgents; i++) {
       const sex = i % 2 === 0 ? 'Female' : 'Male';
-
       this.spawnAgent({ sex });
     }
+
+    this.recordPopulationSnapshot();
 
     this.recordEvent(
       `Civilization initialized with ${numAgents} citizens, balanced initial sex distribution, and ${this.foodSupply} starting food units.`
@@ -187,10 +193,102 @@ export default class Engine {
     }
   }
 
+  // Save population data for the population trend chart.
+  recordPopulationSnapshot() {
+    const snapshot = {
+      step: this.stepCount,
+      population: this.agents.size,
+      births: this.totalBirths,
+      deaths: this.totalDeaths,
+      replenishments: this.replenishmentCount
+    };
+
+    const lastSnapshot =
+      this.populationHistory[this.populationHistory.length - 1];
+
+    // Update an existing snapshot instead of duplicating its step.
+    if (lastSnapshot && lastSnapshot.step === this.stepCount) {
+      this.populationHistory[
+        this.populationHistory.length - 1
+      ] = snapshot;
+
+      return;
+    }
+
+    this.populationHistory.push(snapshot);
+
+    if (this.populationHistory.length > this.maxPopulationHistory) {
+      this.populationHistory.shift();
+    }
+  }
+
+  getPopulationMetrics() {
+    const currentPopulation = this.agents.size;
+
+    const actualPopulationChange =
+      currentPopulation - this.initialPopulation;
+
+    const naturalPopulationChange =
+      this.totalBirths - this.totalDeaths;
+
+    const populationGrowthRate =
+      this.initialPopulation > 0
+        ? (actualPopulationChange / this.initialPopulation) * 100
+        : 0;
+
+    let populationStatus = 'Stable';
+
+    if (actualPopulationChange > 0) {
+      populationStatus = 'Growing';
+    } else if (actualPopulationChange < 0) {
+      populationStatus = 'Declining';
+    }
+
+    const historyLength = this.populationHistory.length;
+
+    let recentPopulationChange = 0;
+    let populationTrend = 'Stable';
+
+    if (historyLength >= 2) {
+      const latest =
+        this.populationHistory[historyLength - 1];
+
+      const previous =
+        this.populationHistory[historyLength - 2];
+
+      recentPopulationChange =
+        latest.population - previous.population;
+
+      if (recentPopulationChange > 0) {
+        populationTrend = 'Growing';
+      } else if (recentPopulationChange < 0) {
+        populationTrend = 'Declining';
+      }
+    }
+
+    return {
+      initialPopulation: this.initialPopulation,
+      currentPopulation,
+
+      totalBirths: this.totalBirths,
+      totalDeaths: this.totalDeaths,
+      replenishmentCount: this.replenishmentCount,
+
+      actualPopulationChange,
+      naturalPopulationChange,
+      populationGrowthRate: Number(
+        populationGrowthRate.toFixed(2)
+      ),
+
+      populationStatus,
+      recentPopulationChange,
+      populationTrend
+    };
+  }
+
   step() {
     this.stepCount++;
 
-    // Every living citizen performs their individual actions.
     for (const agent of Array.from(this.agents.values())) {
       if (!agent.alive) continue;
 
@@ -199,12 +297,10 @@ export default class Engine {
 
     this.removeDeadAgents();
 
-    // Farmers produce food.
     if (this.stepCount % this.foodProductionInterval === 0) {
       this.produceFood();
     }
 
-    // All living citizens consume food.
     if (this.stepCount % this.foodConsumptionInterval === 0) {
       this.consumeFood();
     }
@@ -220,22 +316,24 @@ export default class Engine {
       }
     }
 
-    // Autonomous reproduction.
     if (this.stepCount % this.reproductionInterval === 0) {
       this.processReproduction();
     }
 
-    // Emergency population replenishment.
+    // Emergency replenishment is tracked separately from births.
     if (this.agents.size < 3) {
-      const newAgent = this.spawnAgent({
-        age: 18
-      });
+      const newAgent = this.spawnAgent({ age: 18 });
 
       this.replenishmentCount++;
 
       this.recordEvent(
-        `POPULATION: ${newAgent.name} joined the civilization through emergency replenishment.`
+        `POPULATION: ${newAgent.name} joined through emergency replenishment. Replenishments: ${this.replenishmentCount}.`
       );
+    }
+
+    // Record the population after all events for this step.
+    if (this.stepCount % this.populationHistoryInterval === 0) {
+      this.recordPopulationSnapshot();
     }
 
     return this.getState();
@@ -568,18 +666,18 @@ export default class Engine {
       }
     }
 
+    const populationMetrics = this.getPopulationMetrics();
+
     return {
       stepCount: this.stepCount,
       population: this.agents.size,
 
-      totalDeaths: this.totalDeaths,
+      ...populationMetrics,
+
       totalNaturalDeaths: this.totalNaturalDeaths,
       totalStarvationDeaths: this.totalStarvationDeaths,
       totalEnergyDeaths: this.totalEnergyDeaths,
       totalHealthDeaths: this.totalHealthDeaths,
-
-      totalBirths: this.totalBirths,
-      replenishmentCount: this.replenishmentCount,
 
       reproductionStats: { ...this.reproductionStats },
 
@@ -608,6 +706,10 @@ export default class Engine {
       },
 
       occupationCounts,
+
+      populationHistory: this.populationHistory.map(
+        snapshot => ({ ...snapshot })
+      ),
 
       isRunning: this.isRunning,
 

@@ -46,19 +46,34 @@ function App() {
     agents: 0,
     resources: 0,
     population: [],
+
+    initialPopulation: 20,
     deaths: 0,
     births: 0,
+    replenishments: 0,
+
+    actualPopulationChange: 0,
+    naturalPopulationChange: 0,
+    populationGrowthRate: 0,
+    populationStatus: 'Stable',
+    recentPopulationChange: 0,
+    populationTrend: 'Stable',
+    populationHistory: [],
+
     starvationDeaths: 0,
     healthDeaths: 0,
     energyDeaths: 0,
+
     gathered: 0,
     foodProduced: 0,
     foodSupply: 0,
     foodConsumed: 0,
     foodShortages: 0,
+
     trades: 0,
     treatments: 0,
     checkups: 0,
+
     healthyCitizens: 0,
     unhealthyCitizens: 0,
 
@@ -114,7 +129,9 @@ function App() {
     const handleState = state => {
       if (!state) return;
 
-      const alive = (state.agents || []).filter(agent => agent.alive);
+      const alive = (state.agents || []).filter(
+        agent => agent.alive
+      );
 
       if (canvasRef.current) {
         renderCanvas(state, canvasRef.current);
@@ -193,8 +210,31 @@ function App() {
 
         population,
 
+        initialPopulation: state.initialPopulation ?? numAgents,
         deaths: state.totalDeaths ?? 0,
         births: state.totalBirths ?? 0,
+        replenishments: state.replenishmentCount ?? 0,
+
+        actualPopulationChange:
+          state.actualPopulationChange ?? 0,
+
+        naturalPopulationChange:
+          state.naturalPopulationChange ?? 0,
+
+        populationGrowthRate:
+          state.populationGrowthRate ?? 0,
+
+        populationStatus:
+          state.populationStatus ?? 'Stable',
+
+        recentPopulationChange:
+          state.recentPopulationChange ?? 0,
+
+        populationTrend:
+          state.populationTrend ?? 'Stable',
+
+        populationHistory:
+          state.populationHistory ?? [],
 
         starvationDeaths: state.totalStarvationDeaths ?? 0,
         healthDeaths: state.totalHealthDeaths ?? 0,
@@ -263,7 +303,7 @@ function App() {
       socket.off('simulation-state', handleState);
       socket.off('event', handleEvent);
     };
-  }, [addLog]);
+  }, [addLog, numAgents]);
 
   useEffect(() => {
     const container = logContainerRef.current;
@@ -287,6 +327,19 @@ function App() {
     setLog([]);
     lastEventIdRef.current = 0;
     shouldAutoScrollRef.current = true;
+  };
+
+  const history = stats.populationHistory.slice(-20);
+
+  const maxHistoryPopulation = Math.max(
+    1,
+    ...history.map(item => item.population)
+  );
+
+  const getStatusColor = status => {
+    if (status === 'Growing') return '#2e9d61';
+    if (status === 'Declining') return '#d9534f';
+    return '#d69e2e';
   };
 
   return (
@@ -359,6 +412,150 @@ function App() {
         </div>
 
         <div className="sidebar">
+
+          {/* POPULATION DYNAMICS */}
+          <div className="population-panel">
+            <h3>Population Dynamics</h3>
+
+            <div className="occupation-row">
+              <span>Initial Population</span>
+              <strong>{stats.initialPopulation}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Current Population</span>
+              <strong>{stats.agents}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Total Births</span>
+              <strong>{stats.births}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Total Deaths</span>
+              <strong>{stats.deaths}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Emergency Replenishments</span>
+              <strong>{stats.replenishments}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Natural Population Change</span>
+              <strong>
+                {stats.naturalPopulationChange > 0 ? '+' : ''}
+                {stats.naturalPopulationChange}
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Actual Population Change</span>
+              <strong>
+                {stats.actualPopulationChange > 0 ? '+' : ''}
+                {stats.actualPopulationChange}
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Population Growth Rate</span>
+              <strong>
+                {stats.populationGrowthRate > 0 ? '+' : ''}
+                {stats.populationGrowthRate}%
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Population Status</span>
+              <strong
+                style={{
+                  color: getStatusColor(stats.populationStatus)
+                }}
+              >
+                {stats.populationStatus}
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Recent Population Trend</span>
+              <strong
+                style={{
+                  color: getStatusColor(stats.populationTrend)
+                }}
+              >
+                {stats.populationTrend}
+                {' '}
+                ({stats.recentPopulationChange > 0 ? '+' : ''}
+                {stats.recentPopulationChange})
+              </strong>
+            </div>
+
+            <h4>Population History</h4>
+
+            {history.length > 0 ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-end',
+                  gap: '5px',
+                  height: '120px',
+                  padding: '10px 4px',
+                  overflowX: 'auto',
+                  borderBottom: '1px solid #888'
+                }}
+              >
+                {history.map((item, index) => (
+                  <div
+                    key={`${item.step}-${index}`}
+                    title={`Step ${item.step}: ${item.population} citizens`}
+                    style={{
+                      minWidth: '13px',
+                      flex: '1',
+                      height: `${Math.max(
+                        4,
+                        (item.population / maxHistoryPopulation) * 100
+                      )}%`,
+                      backgroundColor:
+                        item.population >= stats.initialPopulation
+                          ? '#2e9d61'
+                          : '#d9534f',
+                      borderRadius: '3px 3px 0 0'
+                    }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p>Waiting for population data...</p>
+            )}
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: '12px',
+                marginTop: '5px'
+              }}
+            >
+              <span>
+                {history.length > 0
+                  ? `Step ${history[0].step}`
+                  : 'Step 0'}
+              </span>
+
+              <span>
+                {history.length > 0
+                  ? `Step ${history[history.length - 1].step}`
+                  : 'No history'}
+              </span>
+            </div>
+
+            <p style={{ fontSize: '12px', marginTop: '8px' }}>
+              Green: population at or above initial level.
+              Red: population below initial level.
+            </p>
+          </div>
+
           {/* HEALTH MONITORING */}
           <div className="health-panel">
             <h3>Citizen Health Monitoring</h3>
@@ -444,7 +641,8 @@ function App() {
                     </span>
 
                     <span>
-                      Consecutive Hungry Cycles: {agent.consecutiveHungryCycles}
+                      Consecutive Hungry Cycles:
+                      {' '}{agent.consecutiveHungryCycles}
                     </span>
                   </div>
                 </li>
@@ -496,6 +694,7 @@ function App() {
               )}
             </div>
           </div>
+
         </div>
       </div>
     </div>
