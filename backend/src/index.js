@@ -367,8 +367,8 @@ io.on('connection', socket => {
 // SERVER
 // --------------------------------------------------
 
-const PORT = process.env.PORT || 4000;
+const PORT = Number(process.env.PORT) || 4000;
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`Backend running on port ${PORT}`);
 });
