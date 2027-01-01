@@ -35,6 +35,32 @@ function calculateAgeGroup(age) {
   return 'Elderly';
 }
 
+function getCivilizationStatusColor(status) {
+  const colors = {
+    Growing: '#2e9d61',
+    Stable: '#d69e2e',
+    Declining: '#e67e22',
+    Critical: '#d9534f',
+    Recovering: '#2196F3',
+    Collapsed: '#8e0000'
+  };
+
+  return colors[status] || '#888888';
+}
+
+function getCivilizationDescription(status) {
+  const descriptions = {
+    Growing: 'Population is increasing. The civilization is expanding.',
+    Stable: 'Population is relatively stable.',
+    Declining: 'Population is decreasing. Survival conditions need attention.',
+    Critical: 'Population has reached a critical level. Collapse is a risk.',
+    Recovering: 'Population is increasing after entering a critical phase.',
+    Collapsed: 'No surviving citizens remain. The civilization has collapsed.'
+  };
+
+  return descriptions[status] || 'Waiting for civilization data...';
+}
+
 function App() {
   const canvasRef = useRef(null);
   const logContainerRef = useRef(null);
@@ -56,6 +82,11 @@ function App() {
     naturalPopulationChange: 0,
     populationGrowthRate: 0,
     populationStatus: 'Stable',
+    civilizationStatus: 'Stable',
+    criticalPopulationThreshold: 5,
+    hasEnteredCritical: false,
+    collapseStep: null,
+
     recentPopulationChange: 0,
     populationTrend: 'Stable',
     populationHistory: [],
@@ -63,6 +94,7 @@ function App() {
     starvationDeaths: 0,
     healthDeaths: 0,
     energyDeaths: 0,
+    naturalDeaths: 0,
 
     gathered: 0,
     foodProduced: 0,
@@ -201,6 +233,8 @@ function App() {
         ).length
       };
 
+      const initialPopulation = state.initialPopulation ?? numAgents;
+
       setStats({
         step: state.stepCount ?? 0,
         agents: alive.length,
@@ -210,7 +244,7 @@ function App() {
 
         population,
 
-        initialPopulation: state.initialPopulation ?? numAgents,
+        initialPopulation,
         deaths: state.totalDeaths ?? 0,
         births: state.totalBirths ?? 0,
         replenishments: state.replenishmentCount ?? 0,
@@ -227,6 +261,20 @@ function App() {
         populationStatus:
           state.populationStatus ?? 'Stable',
 
+        civilizationStatus:
+          state.civilizationStatus ??
+          state.populationStatus ??
+          'Stable',
+
+        criticalPopulationThreshold:
+          state.criticalPopulationThreshold ??
+          Math.max(1, Math.ceil(initialPopulation * 0.25)),
+
+        hasEnteredCritical:
+          state.hasEnteredCritical ?? false,
+
+        collapseStep: state.collapseStep ?? null,
+
         recentPopulationChange:
           state.recentPopulationChange ?? 0,
 
@@ -239,6 +287,7 @@ function App() {
         starvationDeaths: state.totalStarvationDeaths ?? 0,
         healthDeaths: state.totalHealthDeaths ?? 0,
         energyDeaths: state.totalEnergyDeaths ?? 0,
+        naturalDeaths: state.totalNaturalDeaths ?? 0,
 
         gathered: state.totalResourcesGathered ?? 0,
         foodProduced: state.totalFoodProduced ?? 0,
@@ -336,11 +385,19 @@ function App() {
     ...history.map(item => item.population)
   );
 
-  const getStatusColor = status => {
-    if (status === 'Growing') return '#2e9d61';
-    if (status === 'Declining') return '#d9534f';
-    return '#d69e2e';
-  };
+  const statusColor = getCivilizationStatusColor(
+    stats.civilizationStatus
+  );
+
+  const thresholdProgress = stats.initialPopulation > 0
+    ? Math.min(
+        100,
+        (stats.agents / stats.initialPopulation) * 100
+      )
+    : 0;
+
+  const populationAboveThreshold =
+    Math.max(0, stats.agents - stats.criticalPopulationThreshold);
 
   return (
     <div className="game-container">
@@ -413,6 +470,166 @@ function App() {
 
         <div className="sidebar">
 
+          {/* CIVILIZATION STATUS DASHBOARD */}
+          <div
+            className="population-panel"
+            style={{
+              border: `2px solid ${statusColor}`,
+              padding: '15px'
+            }}
+          >
+            <h3>Civilization Status Dashboard</h3>
+
+            <div
+              style={{
+                textAlign: 'center',
+                padding: '15px 8px',
+                marginBottom: '12px',
+                borderRadius: '8px',
+                backgroundColor: `${statusColor}18`
+              }}
+            >
+              <div style={{ fontSize: '12px', marginBottom: '6px' }}>
+                CURRENT CIVILIZATION STATUS
+              </div>
+
+              <strong
+                style={{
+                  color: statusColor,
+                  fontSize: '25px'
+                }}
+              >
+                {stats.civilizationStatus}
+              </strong>
+
+              <p style={{ fontSize: '12px', marginBottom: 0 }}>
+                {getCivilizationDescription(stats.civilizationStatus)}
+              </p>
+            </div>
+
+            <div className="occupation-row">
+              <span>Current Population</span>
+              <strong>{stats.agents}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Initial Population</span>
+              <strong>{stats.initialPopulation}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Critical Threshold</span>
+              <strong>{stats.criticalPopulationThreshold}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Citizens Above Threshold</span>
+              <strong>{populationAboveThreshold}</strong>
+            </div>
+
+            <div
+              style={{
+                height: '12px',
+                background: '#dddddd',
+                borderRadius: '10px',
+                overflow: 'hidden',
+                margin: '10px 0'
+              }}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: `${thresholdProgress}%`,
+                  backgroundColor: statusColor,
+                  borderRadius: '10px',
+                  transition: 'width 0.3s ease'
+                }}
+              />
+            </div>
+
+            <p style={{ fontSize: '12px', marginTop: 0 }}>
+              Population relative to initial population: {thresholdProgress.toFixed(1)}%
+            </p>
+
+            <div className="occupation-row">
+              <span>Births</span>
+              <strong style={{ color: '#2e9d61' }}>
+                +{stats.births}
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Total Deaths</span>
+              <strong style={{ color: '#d9534f' }}>
+                {stats.deaths}
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Net Population Change</span>
+              <strong
+                style={{
+                  color:
+                    stats.actualPopulationChange >= 0
+                      ? '#2e9d61'
+                      : '#d9534f'
+                }}
+              >
+                {stats.actualPopulationChange > 0 ? '+' : ''}
+                {stats.actualPopulationChange}
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Population Growth Rate</span>
+              <strong>{stats.populationGrowthRate}%</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Critical Phase Reached</span>
+              <strong>
+                {stats.hasEnteredCritical ? 'Yes' : 'No'}
+              </strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Collapse Step</span>
+              <strong>
+                {stats.collapseStep ?? 'Not collapsed'}
+              </strong>
+            </div>
+          </div>
+
+          {/* DEATH ANALYTICS */}
+          <div className="population-panel">
+            <h3>Death Analytics</h3>
+
+            <div className="occupation-row">
+              <span>Starvation Deaths</span>
+              <strong>{stats.starvationDeaths}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Health Deaths</span>
+              <strong>{stats.healthDeaths}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Energy Deaths</span>
+              <strong>{stats.energyDeaths}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Natural Deaths</span>
+              <strong>{stats.naturalDeaths}</strong>
+            </div>
+
+            <div className="occupation-row">
+              <span>Total Deaths</span>
+              <strong>{stats.deaths}</strong>
+            </div>
+          </div>
+
           {/* POPULATION DYNAMICS */}
           <div className="population-panel">
             <h3>Population Dynamics</h3>
@@ -470,7 +687,7 @@ function App() {
               <span>Population Status</span>
               <strong
                 style={{
-                  color: getStatusColor(stats.populationStatus)
+                  color: getCivilizationStatusColor(stats.populationStatus)
                 }}
               >
                 {stats.populationStatus}
@@ -481,7 +698,7 @@ function App() {
               <span>Recent Population Trend</span>
               <strong
                 style={{
-                  color: getStatusColor(stats.populationTrend)
+                  color: getCivilizationStatusColor(stats.populationTrend)
                 }}
               >
                 {stats.populationTrend}
