@@ -353,3 +353,185 @@ body {
     padding: 8px;
   }
 }
+/* =================================
+   AID VS NO-AID EXPERIMENT
+================================= */
+
+.experiment-panel {
+  background: #191929;
+  border: 1px solid #393953;
+  border-radius: 14px;
+  padding: 22px;
+  margin: 25px 0;
+}
+
+.experiment-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.experiment-heading h2 {
+  color: #f093fb;
+  margin-bottom: 8px;
+}
+
+.experiment-heading p,
+.experiment-civilization p,
+.experiment-aid-controls p {
+  color: #aaaac0;
+  font-size: 13px;
+}
+
+.experiment-status {
+  background: #44445a;
+  padding: 8px 15px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.experiment-active {
+  background: #176b45;
+  color: white;
+}
+
+.experiment-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.experiment-seed {
+  color: #aaaac0;
+  font-size: 13px;
+}
+
+.experiment-civilizations {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.experiment-civilization {
+  background: #222238;
+  border: 1px solid #393953;
+  border-radius: 12px;
+  padding: 15px;
+  min-width: 0;
+}
+
+.experiment-civilization h3 {
+  margin-bottom: 8px;
+  color: #f093fb;
+}
+
+.experiment-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 200px;
+  background: #121222;
+  border-radius: 8px;
+  margin: 15px 0;
+}
+
+.experiment-population {
+  padding: 12px;
+  background: #191929;
+  border-radius: 8px;
+  color: #c9c9dc;
+}
+
+.experiment-population strong {
+  color: #38f9d7;
+  font-size: 20px;
+  margin-left: 8px;
+}
+
+.experiment-aid-controls,
+.experiment-comparison {
+  margin-top: 25px;
+  padding: 18px;
+  background: #222238;
+  border-radius: 10px;
+}
+
+.experiment-aid-controls h3,
+.experiment-comparison h3 {
+  color: #f093fb;
+  margin-bottom: 10px;
+}
+
+.aid-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 15px;
+  margin-top: 18px;
+}
+
+.aid-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #c9c9dc;
+  font-size: 13px;
+  flex: 1;
+  min-width: 130px;
+}
+
+.aid-form input,
+.aid-form select {
+  padding: 10px;
+  background: #191929;
+  border: 1px solid #44445a;
+  border-radius: 7px;
+  color: white;
+  min-width: 0;
+  width: 100%;
+}
+
+.experiment-table-wrapper {
+  overflow-x: auto;
+}
+
+.experiment-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 15px;
+  min-width: 450px;
+}
+
+.experiment-table th,
+.experiment-table td {
+  padding: 13px;
+  text-align: center;
+  border-bottom: 1px solid #393953;
+  font-size: 13px;
+}
+
+.experiment-table th {
+  color: #38f9d7;
+  background: #191929;
+}
+
+.experiment-table td:first-child {
+  text-align: left;
+  color: #f093fb;
+}
+
+@media (max-width: 750px) {
+  .experiment-civilizations {
+    grid-template-columns: 1fr;
+  }
+
+  .experiment-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

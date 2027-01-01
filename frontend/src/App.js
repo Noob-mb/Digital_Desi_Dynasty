@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { renderCanvas } from './components/CivilizationCanvas';
+import ExperimentPanel from './components/ExperimentPanel';
 import './App.css';
 
 const socket = io('http://localhost:4000');
@@ -459,6 +460,7 @@ function App() {
           </span>
         </div>
       </div>
+      <ExperimentPanel socket={socket} />
 
       <div className="main-area">
         <div className="canvas-wrapper">

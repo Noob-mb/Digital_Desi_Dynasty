@@ -11,12 +11,16 @@ export default class CivilAgent {
     this.alive = true;
     this.deathCause = null;
 
-    this.age = options.age ?? (Math.floor(Math.random() * 28) + 18);
+    // Use engine's seeded random generator.
+    this.age = options.age ?? (
+      Math.floor(this.engine.random() * 28) + 18
+    );
+
     this.ageProgress = 0;
     this.lastAgeGroup = this.getAgeGroup();
 
     this.sex = options.sex || (
-      Math.random() < 0.5 ? 'Female' : 'Male'
+      this.engine.random() < 0.5 ? 'Female' : 'Male'
     );
 
     this.lastReproductionStep = -Infinity;
@@ -29,10 +33,14 @@ export default class CivilAgent {
     this.lastTradeStep = -5;
     this.lastDoctorVisitStep = -5;
 
-    this.x = options.x ?? Math.floor(Math.random() * engine.grid.width);
-    this.y = options.y ?? Math.floor(Math.random() * engine.grid.height);
+    this.x = options.x ?? (
+      Math.floor(this.engine.random() * engine.grid.width)
+    );
 
-    // Children and teenagers do not receive occupations.
+    this.y = options.y ?? (
+      Math.floor(this.engine.random() * engine.grid.height)
+    );
+
     this.occupation = null;
 
     if (this.age >= 18) {
@@ -93,7 +101,6 @@ export default class CivilAgent {
         this.lastAgeGroup = currentAgeGroup;
       }
 
-      // A citizen receives an occupation only on reaching 18.
       if (this.age === 18 && !this.occupation) {
         this.assignOccupation();
       }
@@ -124,13 +131,11 @@ export default class CivilAgent {
       this.randomMove();
     }
 
-    // Reduced energy consumption to improve survival.
     this.energy = Math.max(0, this.energy - 1);
 
     const key = `${this.x},${this.y}`;
     const available = this.engine.resources.get(key) || 0;
 
-    // Only adults with occupations can perform work.
     if (this.age >= 18 && this.occupation && available > 0) {
       const collectionLimit =
         this.occupation === 'Worker' ? 15 : 10;
@@ -170,7 +175,6 @@ export default class CivilAgent {
       this.checkNearbyCitizens();
     }
 
-    // Health naturally deteriorates once per simulated year.
     if (this.stepCount % 60 === 0) {
       const previousHealth = this.health;
       this.health = Math.max(0, this.health - 1);
@@ -214,7 +218,6 @@ export default class CivilAgent {
     const previousEnergy = this.energy;
     const previousHealth = this.health;
 
-    // Food shortage still has consequences, but is less severe.
     this.energy = Math.max(0, this.energy - 5);
     this.health = Math.max(0, this.health - 2);
 
@@ -254,8 +257,9 @@ export default class CivilAgent {
       [1, -1], [-1, -1]
     ];
 
-    const [dx, dy] =
-      directions[Math.floor(Math.random() * directions.length)];
+    const [dx, dy] = directions[
+      Math.floor(this.engine.random() * directions.length)
+    ];
 
     this.engine.grid.moveAgent(
       this,
@@ -280,6 +284,7 @@ export default class CivilAgent {
 
       if (distance < minDistance) {
         minDistance = distance;
+
         nearestResource = {
           x: resourceX,
           y: resourceY

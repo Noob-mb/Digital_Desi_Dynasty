@@ -3,10 +3,13 @@ import Grid from './Grid.js';
 import CivilAgent from '../agents/CivilAgent.js';
 
 export default class Engine {
-  constructor(width = 20, height = 20) {
+  constructor(width = 20, height = 20, seed = 42) {
     this.grid = new Grid(width, height);
     this.agents = new Map();
     this.resources = new Map();
+
+    this.seed = seed;
+    this.randomState = seed;
 
     this.stepCount = 0;
 
@@ -50,7 +53,6 @@ export default class Engine {
     this.populationHistoryInterval = 5;
     this.maxPopulationHistory = 60;
 
-    // Civilization survival and recovery tracking.
     this.criticalPopulationThreshold = 0;
     this.hasEnteredCritical = false;
     this.collapseStep = null;
@@ -64,6 +66,37 @@ export default class Engine {
 
     this.ageInterval = 60;
     this.nextAgentId = 1;
+  }
+
+  // Reset the random generator to a known seed.
+  setSeed(seed = 42) {
+    const numericSeed = Number(seed);
+
+    this.seed = Number.isFinite(numericSeed)
+      ? Math.abs(Math.floor(numericSeed)) >>> 0
+      : 42;
+
+    this.randomState = this.seed;
+  }
+
+  // Seeded pseudo-random number generator.
+  // Returns a deterministic number between 0 and 1.
+  random() {
+    let value = this.randomState += 0x6D2B79F5;
+
+    value = Math.imul(
+      value ^ (value >>> 15),
+      value | 1
+    );
+
+    value ^= value + Math.imul(
+      value ^ (value >>> 7),
+      value | 61
+    );
+
+    return (
+      ((value ^ (value >>> 14)) >>> 0) / 4294967296
+    );
   }
 
   createReproductionStats() {
@@ -94,8 +127,11 @@ export default class Engine {
     return event;
   }
 
-  initialize(numAgents = 20) {
+  initialize(numAgents = 20, seed = this.seed) {
     this.stop();
+
+    // Reset random generator before creating the world.
+    this.setSeed(seed);
 
     this.grid.clear();
     this.agents.clear();
@@ -131,7 +167,6 @@ export default class Engine {
     this.nextAgentId = 1;
     this.initialPopulation = numAgents;
 
-    // Critical population = 25% of initial population.
     this.criticalPopulationThreshold = Math.max(
       1,
       Math.ceil(numAgents * 0.25)
@@ -142,12 +177,13 @@ export default class Engine {
 
     this.populationHistory = [];
 
+    // Generate resources using seeded randomness.
     for (let x = 0; x < this.grid.width; x++) {
       for (let y = 0; y < this.grid.height; y++) {
-        if (Math.random() < 0.15) {
+        if (this.random() < 0.15) {
           this.resources.set(
             `${x},${y}`,
-            Math.floor(Math.random() * 41) + 10
+            Math.floor(this.random() * 41) + 10
           );
         }
       }
@@ -162,7 +198,7 @@ export default class Engine {
     this.recordPopulationSnapshot();
 
     this.recordEvent(
-      `Civilization initialized with ${numAgents} citizens and ${this.foodSupply} starting food units. Critical population threshold: ${this.criticalPopulationThreshold}.`
+      `Civilization initialized with ${numAgents} citizens and ${this.foodSupply} starting food units. Critical population threshold: ${this.criticalPopulationThreshold}. Seed: ${this.seed}.`
     );
 
     return this.getState();
@@ -253,9 +289,7 @@ export default class Engine {
       return 'Collapsed';
     }
 
-    if (
-      currentPopulation <= this.criticalPopulationThreshold
-    ) {
+    if (currentPopulation <= this.criticalPopulationThreshold) {
       if (!this.hasEnteredCritical) {
         this.hasEnteredCritical = true;
 
@@ -346,7 +380,6 @@ export default class Engine {
   }
 
   step() {
-    // Once collapsed, the civilization remains collapsed.
     if (this.agents.size === 0) {
       this.getCivilizationStatus();
       return this.getState();
@@ -385,14 +418,10 @@ export default class Engine {
       this.processReproduction();
     }
 
-    // No automatic population replenishment.
-    // Population can now decline naturally and reach zero.
-
     if (this.stepCount % this.populationHistoryInterval === 0) {
       this.recordPopulationSnapshot();
     }
 
-    // Detect critical population and collapse.
     this.getCivilizationStatus();
 
     return this.getState();
@@ -486,7 +515,7 @@ export default class Engine {
 
       const partner =
         potentialPartners[
-          Math.floor(Math.random() * potentialPartners.length)
+          Math.floor(this.random() * potentialPartners.length)
         ];
 
       pairedCitizens.add(citizen.id);
@@ -494,7 +523,7 @@ export default class Engine {
 
       this.reproductionStats.attempts++;
 
-      if (Math.random() > this.reproductionChance) {
+      if (this.random() > this.reproductionChance) {
         this.reproductionStats.failedAttempts++;
 
         this.recordEvent(
@@ -631,7 +660,7 @@ export default class Engine {
   reset() {
     this.stop();
 
-    return this.initialize(this.initialPopulation);
+    return this.initialize(this.initialPopulation, this.seed);
   }
 
   provideAid(agentId, amount = 25) {
@@ -732,6 +761,7 @@ export default class Engine {
     const populationMetrics = this.getPopulationMetrics();
 
     return {
+      seed: this.seed,
       stepCount: this.stepCount,
       population: this.agents.size,
 
